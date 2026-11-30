@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="18" height="18" viewBox="631 151.28125 18 18">
+  <mask id="mask-for-svg11">
+    <rect width="18" height="18" x="631" y="151.28125" fill="#ffffff"/>
+  </mask>
+  <g transform="matrix(0.75 0 0 0.75 631 151.281)">
+  <path d="M3 12h18M7 8l-4 4 4 4M17 8l4 4-4 4" color="rgb(219, 230, 255)" fill="none" stroke="rgba(219, 230, 255, 0.6)" stroke-linecap="round" stroke-linejoin="round" stroke-width="2px"/>
+  </g>
+</svg>

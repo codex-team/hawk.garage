@@ -14,6 +14,29 @@
     "inviteHelper": "Вы приглашены в воркспейс. Войдите или зарегистрируйтесь, чтобы продолжить.",
     "continueWithSso": "Войти через SSO",
     "showDemo": "Показать демо",
+    "oauth": {
+      "client": "Pulse Agent",
+      "caption": "{client} запрашивает доступ к вашему аккаунту Hawk",
+      "authorizeHeading": "Доступ к аккаунту",
+      "currentAccount": "Текущий аккаунт",
+      "switchAccount": "Сменить аккаунт",
+      "warning": "Приложение получит доступ к вашим данным и сможет выполнять действия от вашего имени.",
+      "details": {
+        "title": "Детали",
+        "type": "Тип",
+        "clientType": "MCP-клиент",
+        "access": "Доступ",
+        "read": "Чтение",
+        "write": "Запись",
+        "redirectUri": "URI перенаправления",
+        "unknownRedirect": "Если вы не узнаёте этот адрес, отмените запрос."
+      },
+      "cancel": "Отмена",
+      "allow": "Разрешить доступ",
+      "revokeNote": "Доступ можно отозвать в",
+      "profileSettings": "настройках профиля",
+      "profileSettingsSuffix": "."
+    },
     "ssoLogin": {
       "title": "Вход через SSO",
       "workspaceId": "ID воркспейса",

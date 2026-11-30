@@ -14,6 +14,29 @@
     "inviteHelper": "You are invited to join a workspace. Please login or sign up to continue.",
     "continueWithSso": "Continue with SSO",
     "showDemo": "Show Demo",
+    "oauth": {
+      "client": "Pulse Agent",
+      "caption": "{client} is requesting access to your Hawk account",
+      "authorizeHeading": "Account access",
+      "currentAccount": "Current account",
+      "switchAccount": "Switch account",
+      "warning": "This app will be able to access your data and take actions on your behalf.",
+      "details": {
+        "title": "Details",
+        "type": "Type",
+        "clientType": "MCP client",
+        "access": "Access",
+        "read": "Read",
+        "write": "Write",
+        "redirectUri": "Redirect URI",
+        "unknownRedirect": "If you don’t recognize this address, cancel the request."
+      },
+      "cancel": "Cancel",
+      "allow": "Allow access",
+      "revokeNote": "You can revoke access in",
+      "profileSettings": "Profile settings",
+      "profileSettingsSuffix": "."
+    },
     "ssoLogin": {
       "title": "Single Sign-On",
       "workspaceId": "Workspace ID",

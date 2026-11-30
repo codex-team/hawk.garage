@@ -331,6 +331,17 @@ const router = createRouter({
       }),
     },
     {
+      path: '/authorize',
+      name: 'authorize',
+      component: loadAsyncComponent(() => import(/* webpackChunkName: 'auth-pages' */ './components/auth/oauth/OAuthAuthorize.vue')),
+      props: route => ({
+        state: route.query.state as string | undefined,
+        redirect_uri: route.query.redirect_uri as string | undefined,
+        scopes: route.query.scopes as string | undefined,
+        code_challange: route.query.code_challange as string | undefined
+      })
+    },
+    {
       path: '/login/sso/:workspaceId?',
       name: 'sso-login',
       component: () => import(/* webpackChunkName: 'auth-pages' */ './components/auth/SsoLogin.vue'),
