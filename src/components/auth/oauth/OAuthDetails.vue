@@ -5,13 +5,13 @@
     </h2>
 
     <dl class="oauth-details__list">
-      <div class="oauth-details__row">
+      <div v-if="details.clientType" class="oauth-details__row">
         <dt>{{ $t('authPages.oauth.details.type') }}</dt>
         <dd>{{ details.clientType }}</dd>
       </div>
       <div class="oauth-details__row">
         <dt>{{ $t('authPages.oauth.details.access') }}</dt>
-        <dd>{{ details.access.join(', ') }}</dd>
+        <dd>{{ details.scopes }}</dd>
       </div>
       <div class="oauth-details__row">
         <dt>{{ $t('authPages.oauth.details.redirectUri') }}</dt>

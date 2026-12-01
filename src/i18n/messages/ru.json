@@ -34,8 +34,7 @@
       "cancel": "Отмена",
       "allow": "Разрешить доступ",
       "revokeNote": "Доступ можно отозвать в",
-      "profileSettings": "настройках профиля",
-      "profileSettingsSuffix": "."
+      "profileSettings": "настройках профиля"
     },
     "ssoLogin": {
       "title": "Вход через SSO",

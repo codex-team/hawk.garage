@@ -34,8 +34,7 @@
       "cancel": "Cancel",
       "allow": "Allow access",
       "revokeNote": "You can revoke access in",
-      "profileSettings": "Profile settings",
-      "profileSettingsSuffix": "."
+      "profileSettings": "Profile settings"
     },
     "ssoLogin": {
       "title": "Single Sign-On",

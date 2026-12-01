@@ -47,21 +47,27 @@
           class="oauth-form__allow"
           :content="$t('authPages.oauth.allow')"
           submit
-          @click="$emit('authorize', authorizationRequest)"
+          :is-loading="isAuthorizing"
+          :disabled="isAuthorizing || isLoadingUser"
+          @click="consent"
         />
       </div>
 
       <p class="oauth-form__footnote">
         {{ $t('authPages.oauth.revokeNote') }}
         <strong>{{ $t('authPages.oauth.profileSettings') }}</strong>
-        {{ $t('authPages.oauth.profileSettingsSuffix') }}
+        .
       </p>
     </main>
   </div>
 </template>
 
-<script>
+<script lang="ts">
+import type { OAuthError, OAuthRequest, OAuthResponse } from '@hawk.so/types';
+import notifier from 'codex-notifier';
+import { API_ENDPOINT } from '../../../api';
 import { RESET_STORE } from '@/store/methodsTypes.js';
+import { FETCH_CURRENT_USER } from '@/store/modules/user/actionTypes';
 import Icon from '../../utils/Icon.vue';
 import UiButton from '../../utils/UiButton.vue';
 import OAuthDetails from './OAuthDetails.vue';
@@ -74,6 +80,10 @@ export default {
     OAuthDetails,
   },
   props: {
+    client_id: {
+      type: String,
+      default: '',
+    },
     state: {
       type: String,
       default: '',
@@ -86,36 +96,105 @@ export default {
       type: String,
       default: '',
     },
-    code_challange: {
+    code_challenge: {
       type: String,
       default: '',
     },
   },
-  emits: ['authorize'],
+  data() {
+    return {
+      isAuthorizing: false,
+      isLoadingUser: false,
+    };
+  },
+  async created() {
+    if (this.$store.state.user.data || !this.$store.state.user.accessToken) {
+      return;
+    }
+
+    this.isLoadingUser = true;
+
+    try {
+      await this.$store.dispatch(FETCH_CURRENT_USER);
+    } catch (error) {
+      console.error('Failed to load the current user for OAuth authorization', error);
+    } finally {
+      this.isLoadingUser = false;
+    }
+  },
   computed: {
     email() {
-      return this.$store.state.user.data.email || '';
+      return this.$store.state.user.data?.email || '';
     },
     details() {
       return {
-        clientType: this.$t('authPages.oauth.details.clientType'),
-        access: [
-          this.$t('authPages.oauth.details.read'),
-          this.$t('authPages.oauth.details.write'),
-        ],
-        redirectUri: 'https://pulseagent.dev/oauth/callback',
-      };
-    },
-    authorizationRequest() {
-      return {
-        state: this.state,
-        redirect_uri: this.redirect_uri,
+        clientType: this.client_id.startsWith('hawk-mcp')
+          ? this.$t('authPages.oauth.details.clientType')
+          : '',
         scopes: this.scopes,
-        code_challange: this.code_challange,
+        redirectUri: this.redirect_uri,
       };
     },
   },
   methods: {
+    async consent(): Promise<void> {
+      if (this.isAuthorizing) {
+        return;
+      }
+
+      this.isAuthorizing = true;
+
+      const authorizationRequest: OAuthRequest = {
+        client_id: this.client_id,
+        redirect_uri: this.redirect_uri,
+        state: this.state,
+        code_challenge: this.code_challenge,
+        code_challenge_method: 'S256',
+        scope: this.scopes,
+      };
+
+      try {
+        const response = await fetch(`${API_ENDPOINT}/authorize/oauth`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${this.$store.state.user.accessToken}`,
+          },
+          body: JSON.stringify(authorizationRequest),
+        });
+
+        let result: OAuthResponse | OAuthError;
+
+        try {
+          result = await response.json() as OAuthResponse | OAuthError;
+        } catch {
+          throw new Error(this.$t('errors.Something went wrong').toString());
+        }
+
+        if (!response.ok) {
+          throw new Error('error_description' in result
+            ? result.error_description || this.$t('errors.Something went wrong').toString()
+            : this.$t('errors.Something went wrong').toString());
+        }
+
+        if (!('redirect_uri' in result) || !result.redirect_uri) {
+          throw new Error(this.$t('errors.Something went wrong').toString());
+        }
+
+        window.location.assign(result.redirect_uri);
+      } catch (error) {
+        const message = error instanceof Error
+          ? error.message
+          : this.$t('errors.Something went wrong').toString();
+
+        notifier.show({
+          message,
+          style: 'error',
+        });
+      } finally {
+        this.isAuthorizing = false;
+      }
+    },
     async logout() {
       await this.$store.dispatch(RESET_STORE);
       await this.$router.push({ name: 'login' });

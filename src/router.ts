@@ -335,10 +335,11 @@ const router = createRouter({
       name: 'authorize',
       component: loadAsyncComponent(() => import(/* webpackChunkName: 'auth-pages' */ './components/auth/oauth/OAuthAuthorize.vue')),
       props: route => ({
+        client_id: route.query.client_id as string | undefined,
         state: route.query.state as string | undefined,
         redirect_uri: route.query.redirect_uri as string | undefined,
         scopes: route.query.scopes as string | undefined,
-        code_challange: route.query.code_challange as string | undefined
+        code_challenge: route.query.code_challenge as string | undefined,
       })
     },
     {
