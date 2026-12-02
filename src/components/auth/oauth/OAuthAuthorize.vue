@@ -92,7 +92,7 @@ export default {
       type: String,
       default: '',
     },
-    scopes: {
+    scope: {
       type: String,
       default: '',
     },
@@ -107,31 +107,15 @@ export default {
       isLoadingUser: false,
     };
   },
-  async created() {
-    if (this.$store.state.user.data || !this.$store.state.user.accessToken) {
-      return;
-    }
-
-    this.isLoadingUser = true;
-
-    try {
-      await this.$store.dispatch(FETCH_CURRENT_USER);
-    } catch (error) {
-      console.error('Failed to load the current user for OAuth authorization', error);
-    } finally {
-      this.isLoadingUser = false;
-    }
-  },
   computed: {
     email() {
       return this.$store.state.user.data?.email || '';
     },
     details() {
       return {
-        clientType: this.client_id.startsWith('hawk-mcp')
+        clientType: this.client_id.startsWith('hawk-client')
           ? this.$t('authPages.oauth.details.clientType')
           : '',
-        scopes: this.scopes,
         redirectUri: this.redirect_uri,
       };
     },
@@ -150,7 +134,7 @@ export default {
         state: this.state,
         code_challenge: this.code_challenge,
         code_challenge_method: 'S256',
-        scope: this.scopes,
+        scope: this.scope,
       };
 
       try {

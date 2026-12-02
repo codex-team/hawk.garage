@@ -5,17 +5,15 @@
     </h2>
 
     <dl class="oauth-details__list">
-      <div v-if="details.clientType" class="oauth-details__row">
-        <dt>{{ $t('authPages.oauth.details.type') }}</dt>
-        <dd>{{ details.clientType }}</dd>
-      </div>
-      <div class="oauth-details__row">
-        <dt>{{ $t('authPages.oauth.details.access') }}</dt>
-        <dd>{{ details.scopes }}</dd>
-      </div>
-      <div class="oauth-details__row">
-        <dt>{{ $t('authPages.oauth.details.redirectUri') }}</dt>
-        <dd class="oauth-details__uri">{{ details.redirectUri }}</dd>
+      <div
+        v-for="detail in detailRows"
+        :key="detail.key"
+        class="oauth-details__row"
+      >
+        <dt>{{ detail.label }}</dt>
+        <dd :class="{ 'oauth-details__uri': detail.key === 'redirectUri' }">
+          {{ detail.value }}
+        </dd>
       </div>
     </dl>
 
@@ -32,6 +30,24 @@ export default {
     details: {
       type: Object,
       required: true,
+    },
+  },
+  computed: {
+    detailRows() {
+      const rows = [
+        {
+          key: 'clientType',
+          label: this.$t('authPages.oauth.details.type'),
+          value: this.details.clientType,
+        },
+        {
+          key: 'redirectUri',
+          label: this.$t('authPages.oauth.details.redirectUri'),
+          value: this.details.redirectUri,
+        },
+      ];
+
+      return rows;
     },
   },
 };
