@@ -7,11 +7,11 @@
     <dl class="oauth-details__list">
       <div
         v-for="detail in detailRows"
-        :key="detail.key"
+        :key="detail.value"
         class="oauth-details__row"
       >
         <dt>{{ detail.label }}</dt>
-        <dd :class="{ 'oauth-details__uri': detail.key === 'redirectUri' }">
+        <dd>
           {{ detail.value }}
         </dd>
       </div>
@@ -36,12 +36,11 @@ export default {
     detailRows() {
       const rows = [
         {
-          key: 'clientType',
+
           label: this.$t('authPages.oauth.details.type'),
           value: this.details.clientType,
         },
         {
-          key: 'redirectUri',
           label: this.$t('authPages.oauth.details.redirectUri'),
           value: this.details.redirectUri,
         },
@@ -87,11 +86,8 @@ export default {
       min-width: 0;
       margin: 0;
       color: var(--color-text-main);
+      overflow-wrap: anywhere;
     }
-  }
-
-  &__uri {
-    overflow-wrap: anywhere;
   }
 
   &__note {
