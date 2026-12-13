@@ -95,7 +95,7 @@ interface GraphQLError {
  * @param request - GraphQL request that was sent
  * @param variables - request variables
  */
-function printApiError(error: GraphQLError, response: { data: Record<string, unknown> }, request: string, variables?: Record<string, unknown>): void {
+function printApiError(error: GraphQLError, response: { data: Record<string, unknown> }, request: string): void {
   console.log('\n');
   console.group('❌ API error ---> ' + error.message);
   console.groupCollapsed('┕ Error details');
@@ -103,7 +103,6 @@ function printApiError(error: GraphQLError, response: { data: Record<string, unk
   console.groupEnd();
   console.groupCollapsed('┕ Original request');
   console.log(request.trim());
-  console.log('Variables', variables);
   console.groupEnd();
   console.groupCollapsed('┕ Data returned');
   console.log(response ? response.data : '—');
@@ -191,7 +190,7 @@ export async function callOld(
           'Response Data': response.data.data,
         });
 
-        printApiError(error, response.data, request, variables);
+        printApiError(error, response.data, request);
       });
     }
 
