@@ -25,8 +25,48 @@
           >
             {{ error }}
           </div>
+          <div
+            v-for="(turn, index) in followUps"
+            :key="index"
+            class="ai-suggestion-dialog__turn"
+          >
+            <div class="ai-suggestion-dialog__question">
+              {{ turn.question }}
+            </div>
+            <MarkdownView
+              v-if="turn.blocks.length"
+              class="ai-suggestion-dialog__answer"
+              :blocks="turn.blocks"
+            />
+            <div
+              v-if="turn.error"
+              class="ai-suggestion-dialog__error"
+            >
+              {{ turn.error }}
+            </div>
+          </div>
         </template>
       </div>
+      <form
+        v-if="initialComplete && !error && initialAnswer && followUps.filter(turn => !turn.error).length < 5"
+        class="ai-suggestion-dialog__form"
+        @submit.prevent="sendFollowUp"
+      >
+        <textarea
+          v-model="question"
+          :placeholder="$t('event.ai.questionPlaceholder')"
+          :aria-label="$t('event.ai.questionPlaceholder')"
+          :disabled="followUpLoading"
+          maxlength="8000"
+          rows="2"
+        />
+        <button
+          type="submit"
+          :disabled="followUpLoading || !question.trim()"
+        >
+          {{ $t('event.ai.send') }}
+        </button>
+      </form>
     </div>
   </PopupDialog>
 </template>
@@ -36,6 +76,7 @@ import PopupDialog from '../utils/PopupDialog.vue';
 import AiSuggestionSkeleton from './AiSuggestionSkeleton.vue';
 import Icon from '../utils/Icon.vue';
 import * as aiApi from '@/api/ai';
+import type { AiConversationMessage } from '@/api/ai';
 import { isAbortError } from '@/utils/errors';
 import { loadAsyncComponent } from '@/utils/loadAsyncComponent';
 import { createIncrementalLexer, type IncrementalLexer } from '@/utils/markdown';
@@ -91,6 +132,15 @@ export default defineComponent({
        * Blocks of AI answer to render. Kept raw: tokens are only read, never changed.
        */
       blocks: [] as Token[],
+      initialAnswer: '',
+      initialComplete: false,
+      question: '',
+      followUps: [] as { question: string;
+        answer: string;
+        blocks: Token[];
+        error: string; }[],
+      followUpLoading: false,
+      followUpAbortController: null as AbortController | null,
       streamAbortController: new AbortController(),
     };
   },
@@ -152,6 +202,7 @@ export default defineComponent({
       await Promise.all([rendererReady, lexerReady, aiApi.streamEventAiSuggestion(this.projectId, this.eventId, this.originalEventId, {
         signal: this.streamAbortController.signal,
         onTextDelta: (delta) => {
+          this.initialAnswer += delta;
           if (pacer) {
             pacer.push(delta);
           } else {
@@ -164,6 +215,7 @@ export default defineComponent({
            */
           pacer?.stop();
           pendingText = '';
+          this.initialAnswer = '';
           this.blocks = markRaw([]);
           this.error = message;
           this.loading = !viewReady;
@@ -197,11 +249,85 @@ export default defineComponent({
 
       if (!this.streamAbortController.signal.aborted) {
         this.loading = false;
+        this.initialComplete = true;
       }
     }
   },
   beforeUnmount() {
     this.streamAbortController.abort();
+    this.followUpAbortController?.abort();
+  },
+  methods: {
+    async sendFollowUp(): Promise<void> {
+      const question = this.question.trim();
+
+      if (!question || this.followUpLoading || !this.initialAnswer) {
+        return;
+      }
+
+      const messages: AiConversationMessage[] = [
+        { role: 'assistant',
+          content: this.initialAnswer },
+      ];
+
+      for (const turn of this.followUps) {
+        if (turn.error) {
+          continue;
+        }
+
+        messages.push({ role: 'user',
+          content: turn.question });
+        messages.push({ role: 'assistant',
+          content: turn.answer });
+      }
+
+      messages.push({ role: 'user',
+        content: question });
+      this.followUps.push({ question,
+        answer: '',
+        blocks: [],
+        error: '' });
+      const turn = this.followUps[this.followUps.length - 1];
+
+      this.question = '';
+      this.followUpLoading = true;
+      const controller = new AbortController();
+
+      this.followUpAbortController = controller;
+
+      try {
+        const lexer = await createIncrementalLexer();
+
+        await aiApi.streamEventAiFollowUp(this.projectId, this.eventId, this.originalEventId, messages, {
+          signal: controller.signal,
+          onTextDelta: (delta) => {
+            turn.answer += delta;
+            turn.blocks = markRaw(lexer.append(delta));
+          },
+          onError: (message) => {
+            turn.answer = '';
+            turn.blocks = markRaw([]);
+            turn.error = message;
+          },
+        });
+
+        if (!turn.error) {
+          turn.blocks = markRaw(lexer.reparse());
+        }
+
+        if (!turn.answer && !turn.error) {
+          turn.error = this.$t('event.ai.empty') as string;
+        }
+      } catch (error) {
+        if (!isAbortError(error)) {
+          turn.error = this.$t('event.ai.error') as string;
+          console.error(error);
+        }
+      } finally {
+        this.followUpLoading = false;
+        this.followUpAbortController = null;
+      }
+    },
   },
 });
 </script>
@@ -254,6 +380,33 @@ export default defineComponent({
 
   &__error {
     color: var(--color-indicator-critical);
+  }
+
+  &__turn {
+    width: 100%;
+    margin-block-start: var(--spacing-l);
+  }
+
+  &__question {
+    font-weight: 600;
+    white-space: pre-wrap;
+  }
+
+  &__answer {
+    margin-block-start: var(--spacing-s);
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+
+  &__form {
+    display: flex;
+    gap: var(--spacing-s);
+    padding: var(--spacing-m) var(--spacing-xl);
+  }
+
+  &__form textarea {
+    flex-grow: 1;
+    resize: vertical;
   }
 }
 </style>
