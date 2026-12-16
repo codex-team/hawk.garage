@@ -38,6 +38,7 @@
               class="ai-suggestion-dialog__answer"
               :blocks="turn.blocks"
             />
+            <AiSuggestionSkeleton v-else-if="followUpLoading && index === followUps.length - 1 && !turn.error" />
             <div
               v-if="turn.error"
               class="ai-suggestion-dialog__error"
@@ -146,23 +147,12 @@ export default defineComponent({
   },
   watch: {
     blocks: {
-      /**
-       * Keep the end of the suggestion in sight while reader is there.
-       */
-      handler(): void {
-        const content = this.$refs.content as HTMLElement;
-        const readAt = content.scrollTop;
-
-        if (content.scrollHeight - readAt - content.clientHeight > FOLLOW_DISTANCE) {
-          return;
-        }
-
-        void this.$nextTick(() => {
-          if (content.scrollTop === readAt) {
-            content.scrollTop = content.scrollHeight;
-          }
-        });
-      },
+      handler: 'followEnd',
+      flush: 'pre',
+    },
+    followUps: {
+      handler: 'followEnd',
+      deep: true,
       flush: 'pre',
     },
   },
@@ -258,6 +248,23 @@ export default defineComponent({
     this.followUpAbortController?.abort();
   },
   methods: {
+    /**
+     * Keep the end of the conversation in sight while reader is there.
+     */
+    followEnd(): void {
+      const content = this.$refs.content as HTMLElement;
+      const readAt = content.scrollTop;
+
+      if (content.scrollHeight - readAt - content.clientHeight > FOLLOW_DISTANCE) {
+        return;
+      }
+
+      void this.$nextTick(() => {
+        if (content.scrollTop === readAt) {
+          content.scrollTop = content.scrollHeight;
+        }
+      });
+    },
     async sendFollowUp(): Promise<void> {
       const question = this.question.trim();
 
@@ -295,21 +302,35 @@ export default defineComponent({
 
       this.followUpAbortController = controller;
 
+      let pacer: StreamPacer | undefined;
+      const stopPacer = (): void => pacer?.stop();
+
+      controller.signal.addEventListener('abort', stopPacer, { once: true });
+
       try {
         const lexer = await createIncrementalLexer();
+
+        pacer = createStreamPacer({
+          onText: (text) => {
+            turn.blocks = markRaw(lexer.append(text));
+          },
+        });
 
         await aiApi.streamEventAiFollowUp(this.projectId, this.eventId, this.originalEventId, messages, {
           signal: controller.signal,
           onTextDelta: (delta) => {
             turn.answer += delta;
-            turn.blocks = markRaw(lexer.append(delta));
+            pacer?.push(delta);
           },
           onError: (message) => {
+            pacer?.stop();
             turn.answer = '';
             turn.blocks = markRaw([]);
             turn.error = message;
           },
         });
+
+        await pacer.drain();
 
         if (!turn.error) {
           turn.blocks = markRaw(lexer.reparse());
@@ -319,11 +340,14 @@ export default defineComponent({
           turn.error = this.$t('event.ai.empty') as string;
         }
       } catch (error) {
+        pacer?.stop();
+
         if (!isAbortError(error)) {
           turn.error = this.$t('event.ai.error') as string;
           console.error(error);
         }
       } finally {
+        controller.signal.removeEventListener('abort', stopPacer);
         this.followUpLoading = false;
         this.followUpAbortController = null;
       }
