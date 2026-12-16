@@ -427,6 +427,8 @@ interface RestStreamRequestOptions {
    * Additional headers
    */
   headers?: Record<string, string>;
+  method?: 'GET' | 'POST';
+  body?: string;
 }
 
 /**
@@ -517,7 +519,7 @@ async function readStreamRefusal(response: Response): Promise<{
  * @returns Promise with response body stream
  */
 export async function callRestStream(url: string, options: RestStreamRequestOptions = {}): Promise<ReadableStream<Uint8Array>> {
-  const { signal, headers = {} } = options;
+  const { signal, headers = {}, method = 'GET', body } = options;
   const fullUrl = url.startsWith('http') ? url : `${API_ENDPOINT}${url}`;
   const authorization = axios.defaults.headers.common.Authorization;
   const requestHeaders: Record<string, string> = {
@@ -531,6 +533,8 @@ export async function callRestStream(url: string, options: RestStreamRequestOpti
 
   let response = await fetch(new Request(fullUrl, {
     signal,
+    method,
+    body,
     headers: requestHeaders,
   }));
 
@@ -544,6 +548,8 @@ export async function callRestStream(url: string, options: RestStreamRequestOpti
 
     response = await fetch(new Request(fullUrl, {
       signal,
+      method,
+      body,
       headers: requestHeaders,
     }));
   }

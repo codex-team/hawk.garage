@@ -1,12 +1,16 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createApp, h, nextTick, type App, type Component } from 'vue';
 import type { AiSuggestionStreamOptions } from '@/api/ai';
+import type * as Markdown from '@/utils/markdown';
 import Dialog from './AiSuggestionDialog.vue';
 
-const { stream, loadView } = vi.hoisted(() => ({ stream: vi.fn(),
-  loadView: vi.fn() }));
+const { stream, followUp, loadView, loadLexer } = vi.hoisted(() => ({ stream: vi.fn(),
+  followUp: vi.fn(),
+  loadView: vi.fn(),
+  loadLexer: vi.fn() }));
 
-vi.mock('@/api/ai', () => ({ streamEventAiSuggestion: stream }));
+vi.mock('@/api/ai', () => ({ streamEventAiSuggestion: stream,
+  streamEventAiFollowUp: followUp }));
 vi.mock('@/utils/loadAsyncComponent', async (importOriginal) => {
   const original = await importOriginal<{ loadAsyncComponent: <T extends Component>(loader: () => Promise<{ default: T }>) => () => Promise<{ default: T }> }>();
 
@@ -17,6 +21,18 @@ vi.mock('@/utils/loadAsyncComponent', async (importOriginal) => {
 
       return loader();
     }),
+  };
+});
+vi.mock('@/utils/markdown', async (importOriginal) => {
+  const original = await importOriginal<typeof Markdown>();
+
+  return {
+    ...original,
+    createIncrementalLexer: async () => {
+      await loadLexer();
+
+      return original.createIncrementalLexer();
+    },
   };
 });
 let app: App;
@@ -48,6 +64,8 @@ async function mount(): Promise<HTMLElement> {
 beforeEach(() => {
   options = undefined;
   loadView.mockResolvedValue(undefined);
+  loadLexer.mockResolvedValue(undefined);
+  followUp.mockReset();
   stream.mockImplementation((_project, _event, _original, callbacks) => {
     options = callbacks;
 
@@ -58,52 +76,80 @@ beforeEach(() => {
   });
 });
 
+describe('AiSuggestionDialog follow-up', () => {
+  it('sends the initial answer and question, then shows the streamed reply', async () => {
+    const host = await mount();
+
+    options!.onTextDelta('Initial answer.');
+    resolveStream();
+    await vi.runAllTimersAsync();
+    await nextTick();
+    const input = host.querySelector('textarea')!;
+
+    input.value = 'Why?';
+    input.dispatchEvent(new Event('input'));
+    await nextTick();
+    followUp.mockImplementation((_project, _event, _original, _messages, callbacks: AiSuggestionStreamOptions) => {
+      callbacks.onTextDelta('Because of the event.');
+
+      return Promise.resolve();
+    });
+    host.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true,
+      cancelable: true }));
+    await vi.waitFor(() => expect(host.textContent).toContain('Because of the event.'));
+
+    expect(followUp.mock.calls[0][3]).toEqual([
+      { role: 'assistant',
+        content: 'Initial answer.' },
+      { role: 'user',
+        content: 'Why?' },
+    ]);
+  });
+
+  it('keeps the first answer when a follow-up is refused', async () => {
+    const host = await mount();
+
+    options!.onTextDelta('Initial answer.');
+    resolveStream();
+    await vi.runAllTimersAsync();
+    await nextTick();
+    const input = host.querySelector('textarea')!;
+
+    input.value = 'Why?';
+    input.dispatchEvent(new Event('input'));
+    await nextTick();
+    followUp.mockImplementation((_project, _event, _original, _messages, callbacks: AiSuggestionStreamOptions) => {
+      callbacks.onTextDelta('Withdrawn text');
+      callbacks.onError('Answer refused');
+
+      return Promise.resolve();
+    });
+    host.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true,
+      cancelable: true }));
+    await vi.waitFor(() => expect(host.textContent).toContain('Answer refused'));
+
+    expect(host.textContent).toContain('Initial answer.');
+    expect(host.textContent).not.toContain('Withdrawn text');
+  });
+});
+
 afterEach(() => {
   app?.unmount();
   vi.useRealTimers();
   vi.restoreAllMocks();
 });
 
-describe('AiSuggestionDialog streaming', () => {
-  it('should batch deltas until the next animation frame', async () => {
+describe('AiSuggestionDialog pacing', () => {
+  it('should discard buffered words when the API withdraws the answer', async () => {
     const host = await mount();
 
-    options!.onTextDelta('First ');
-    options!.onTextDelta('second.');
-    expect(host.querySelector('.ai-suggestion-skeleton')).not.toBeNull();
-    expect(vi.getTimerCount()).toBe(1);
-
-    vi.advanceTimersToNextFrame();
-    await nextTick();
-    await nextTick();
-
-    await vi.advanceTimersByTimeAsync(0);
-    expect(host.querySelector('.markdown-view p')?.textContent).toBe('First second.');
-  });
-
-  it('should publish the final delta without waiting for another frame', async () => {
-    const host = await mount();
-
-    options!.onTextDelta('Answer.');
-    resolveStream();
-    await nextTick();
-    await nextTick();
-
-    await vi.advanceTimersByTimeAsync(0);
-    expect(host.querySelector('.markdown-view p')?.textContent).toBe('Answer.');
-    expect(host.querySelector('.ai-suggestion-dialog__error')).toBeNull();
-  });
-
-  it('should discard a queued frame if the answer is refused', async () => {
-    const host = await mount();
-
-    options!.onTextDelta('Withdrawn ');
+    options!.onTextDelta('withdrawn words ');
     options!.onError('Answer refused');
-    resolveStream();
     await vi.runAllTimersAsync();
     await nextTick();
 
     expect(host.querySelector('.ai-suggestion-dialog__error')?.textContent).toBe('Answer refused');
+    expect(host.textContent).not.toContain('withdrawn words');
     expect(vi.getTimerCount()).toBe(0);
   });
 
@@ -112,15 +158,40 @@ describe('AiSuggestionDialog streaming', () => {
     const host = await mount();
 
     options!.onTextDelta('Partial ');
-    options!.onTextDelta('answer.');
-    vi.advanceTimersToNextFrame();
-    await nextTick();
+    options!.onTextDelta('answer ');
+    await vi.runAllTimersAsync();
     await nextTick();
 
     rejectStream(new Error('Offline'));
     await vi.waitFor(() => expect(host.querySelector('.ai-suggestion-dialog__error')?.textContent).toBe('event.ai.error'));
 
-    expect(host.querySelector('.markdown-view p')?.textContent).toBe('Partial answer.');
+    expect(host.querySelector('.markdown-view p')?.textContent).toContain('Partial answer');
+  });
+
+  it('should stop releasing buffered words after a transport failure', async () => {
+    const host = await mount();
+
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    options!.onTextDelta('buffered words ');
+    rejectStream(new Error('Connection lost'));
+    await nextTick();
+    await nextTick();
+
+    expect(vi.getTimerCount()).toBe(0);
+    await vi.runAllTimersAsync();
+    expect(host.querySelector('.ai-suggestion-dialog__error')?.textContent).toBe('event.ai.error');
+  });
+
+  it('should abort the stream and stop pending releases when the dialog closes', async () => {
+    await mount();
+    options!.onTextDelta('buffered words ');
+
+    app.unmount();
+
+    expect(options!.signal.aborted).toBe(true);
+    expect(vi.getTimerCount()).toBe(0);
+    rejectStream(new DOMException('Closed', 'AbortError'));
+    await nextTick();
   });
 });
 
@@ -158,5 +229,44 @@ describe('AiSuggestionDialog loading', () => {
 
     rejectStream(new Error('Offline'));
     await vi.waitFor(() => expect(host.querySelector('.ai-suggestion-dialog__error')?.textContent).toBe('event.ai.error'));
+  });
+});
+
+describe('AiSuggestionDialog lexer loading', () => {
+  it('should preserve deltas received before the lexer is ready', async () => {
+    let finishLoading!: () => void;
+
+    loadLexer.mockReturnValue(new Promise<void>((resolve) => {
+      finishLoading = resolve;
+    }));
+    const host = await mount();
+
+    options!.onTextDelta('Early answer.');
+    resolveStream();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(host.querySelector('.ai-suggestion-skeleton')).not.toBeNull();
+
+    finishLoading();
+    await vi.waitFor(() => expect(host.querySelector('.markdown-view p')?.textContent).toBe('Early answer.'));
+  });
+
+  it('should discard early deltas if the API refuses the answer before the lexer is ready', async () => {
+    let finishLoading!: () => void;
+
+    loadLexer.mockReturnValue(new Promise<void>((resolve) => {
+      finishLoading = resolve;
+    }));
+    const host = await mount();
+
+    options!.onTextDelta('Withdrawn answer.');
+    options!.onError('Answer refused');
+    resolveStream();
+    finishLoading();
+    await vi.runAllTimersAsync();
+    await nextTick();
+
+    expect(host.querySelector('.ai-suggestion-dialog__error')?.textContent).toBe('Answer refused');
+    expect(host.textContent).not.toContain('Withdrawn answer.');
+    expect(vi.getTimerCount()).toBe(0);
   });
 });

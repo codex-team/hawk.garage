@@ -15,7 +15,7 @@
         <AiSuggestionSkeleton v-if="loading" />
         <template v-else>
           <MarkdownView
-            v-if="suggestion"
+            v-if="blocks.length"
             class="ai-suggestion-dialog__suggestion"
             :blocks="blocks"
           />
@@ -25,8 +25,49 @@
           >
             {{ error }}
           </div>
+          <div
+            v-for="(turn, index) in followUps"
+            :key="index"
+            class="ai-suggestion-dialog__turn"
+          >
+            <div class="ai-suggestion-dialog__question">
+              {{ turn.question }}
+            </div>
+            <MarkdownView
+              v-if="turn.blocks.length"
+              class="ai-suggestion-dialog__answer"
+              :blocks="turn.blocks"
+            />
+            <AiSuggestionSkeleton v-else-if="followUpLoading && index === followUps.length - 1 && !turn.error" />
+            <div
+              v-if="turn.error"
+              class="ai-suggestion-dialog__error"
+            >
+              {{ turn.error }}
+            </div>
+          </div>
         </template>
       </div>
+      <form
+        v-if="initialComplete && !error && initialAnswer && followUps.filter(turn => !turn.error).length < 5"
+        class="ai-suggestion-dialog__form"
+        @submit.prevent="sendFollowUp"
+      >
+        <textarea
+          v-model="question"
+          :placeholder="$t('event.ai.questionPlaceholder')"
+          :aria-label="$t('event.ai.questionPlaceholder')"
+          :disabled="followUpLoading"
+          maxlength="8000"
+          rows="2"
+        />
+        <button
+          type="submit"
+          :disabled="followUpLoading || !question.trim()"
+        >
+          {{ $t('event.ai.send') }}
+        </button>
+      </form>
     </div>
   </PopupDialog>
 </template>
@@ -36,17 +77,15 @@ import PopupDialog from '../utils/PopupDialog.vue';
 import AiSuggestionSkeleton from './AiSuggestionSkeleton.vue';
 import Icon from '../utils/Icon.vue';
 import * as aiApi from '@/api/ai';
+import type { AiConversationMessage } from '@/api/ai';
 import { isAbortError } from '@/utils/errors';
 import { loadAsyncComponent } from '@/utils/loadAsyncComponent';
-import { defineAsyncComponent, defineComponent } from 'vue';
+import { createIncrementalLexer, type IncrementalLexer } from '@/utils/markdown';
+import { createStreamPacer, type StreamPacer } from '@/utils/streamPacer';
+import { defineAsyncComponent, defineComponent, markRaw } from 'vue';
 import type { Token } from 'marked';
 
 const loadMarkdownView = loadAsyncComponent(() => import('../utils/markdown/View.vue'));
-
-/**
- * Splits an answer into the blocks the view renders.
- */
-type MarkdownLexer = (source: string) => Token[];
 
 /**
  * Distance from the end of the answer that still counts as reading it.
@@ -89,115 +128,228 @@ export default defineComponent({
   data() {
     return {
       loading: true,
-      suggestion: '',
-      pendingText: '',
-      streamAnimationFrame: null as number | null,
       error: '',
-      markdownLexer: null as MarkdownLexer | null,
+      /**
+       * Blocks of AI answer to render. Kept raw: tokens are only read, never changed.
+       */
+      blocks: [] as Token[],
+      initialAnswer: '',
+      initialComplete: false,
+      question: '',
+      followUps: [] as { question: string;
+        answer: string;
+        blocks: Token[];
+        error: string; }[],
+      followUpLoading: false,
+      followUpAbortController: null as AbortController | null,
       streamAbortController: new AbortController(),
     };
   },
-  computed: {
-    /**
-     * Split AI answer into blocks to render.
-     */
-    blocks(): Token[] {
-      return this.markdownLexer ? this.markdownLexer(this.suggestion) : [];
-    },
-  },
   watch: {
     blocks: {
-      /**
-       * Keep the end of the suggestion in sight while reader is there.
-       */
-      handler(): void {
-        const content = this.$refs.content as HTMLElement;
-        const readAt = content.scrollTop;
-
-        if (content.scrollHeight - readAt - content.clientHeight > FOLLOW_DISTANCE) {
-          return;
-        }
-
-        void this.$nextTick(() => {
-          if (content.scrollTop === readAt) {
-            content.scrollTop = content.scrollHeight;
-          }
-        });
-      },
+      handler: 'followEnd',
+      flush: 'pre',
+    },
+    followUps: {
+      handler: 'followEnd',
+      deep: true,
       flush: 'pre',
     },
   },
   async created() {
+    let lexer: IncrementalLexer | undefined;
+    let pacer: StreamPacer | undefined;
+    let pendingText = '';
+    let viewReady = false;
+    const stopPacer = (): void => pacer?.stop();
+
+    this.streamAbortController.signal.addEventListener('abort', stopPacer, { once: true });
+
     try {
-      const rendererReady = Promise.all([import('marked'), loadMarkdownView()]).then(([marked]) => {
-        if (this.streamAbortController.signal.aborted) {
+      const rendererReady = loadMarkdownView().then(() => {
+        viewReady = true;
+
+        if (!this.streamAbortController.signal.aborted && (this.blocks.length || this.error)) {
+          this.loading = false;
+        }
+      });
+      const lexerReady = createIncrementalLexer().then((activeLexer) => {
+        if (this.streamAbortController.signal.aborted || this.error) {
           return;
         }
 
-        this.markdownLexer = source => marked.lexer(source);
-
-        if (this.suggestion || this.error) {
-          this.loading = !this.markdownLexer;
-        }
+        lexer = activeLexer;
+        pacer = createStreamPacer({
+          onText: (text) => {
+            this.blocks = markRaw(activeLexer.append(text));
+            this.loading = !viewReady;
+          },
+        });
+        pacer.push(pendingText);
+        pendingText = '';
       });
 
-      await Promise.all([rendererReady, aiApi.streamEventAiSuggestion(this.projectId, this.eventId, this.originalEventId, {
+      await Promise.all([rendererReady, lexerReady, aiApi.streamEventAiSuggestion(this.projectId, this.eventId, this.originalEventId, {
         signal: this.streamAbortController.signal,
         onTextDelta: (delta) => {
-          this.pendingText += delta;
-          this.streamAnimationFrame ??= requestAnimationFrame(() => this.flushText());
+          this.initialAnswer += delta;
+          if (pacer) {
+            pacer.push(delta);
+          } else {
+            pendingText += delta;
+          }
         },
         onError: (message) => {
           /**
            * Drop the part of the answer the API withdrew.
            */
-          this.pendingText = '';
-          this.flushText();
-          this.suggestion = '';
+          pacer?.stop();
+          pendingText = '';
+          this.initialAnswer = '';
+          this.blocks = markRaw([]);
           this.error = message;
-          this.loading = !this.markdownLexer;
+          this.loading = !viewReady;
         },
       })]);
 
-      this.flushText();
+      await pacer?.drain();
 
-      if (!this.suggestion && !this.error) {
+      if (lexer && !this.error) {
+        this.blocks = markRaw(lexer.reparse());
+      }
+
+      if (!this.blocks.length && !this.error) {
         this.error = this.$t('event.ai.empty') as string;
       }
     } catch (error) {
+      pacer?.stop();
+
       if (!isAbortError(error)) {
+        if (lexer && !this.error) {
+          this.blocks = markRaw(lexer.reparse());
+        }
+
         this.error = this.$t('event.ai.error') as string;
         this.streamAbortController.abort();
         this.loading = false;
         console.error(error);
       }
     } finally {
-      this.flushText();
+      this.streamAbortController.signal.removeEventListener('abort', stopPacer);
 
       if (!this.streamAbortController.signal.aborted) {
         this.loading = false;
+        this.initialComplete = true;
       }
     }
   },
   beforeUnmount() {
     this.streamAbortController.abort();
-    this.pendingText = '';
-    this.flushText();
+    this.followUpAbortController?.abort();
   },
   methods: {
     /**
-     * Publish buffered deltas together and cancel the pending frame.
+     * Keep the end of the conversation in sight while reader is there.
      */
-    flushText(): void {
-      if (this.streamAnimationFrame !== null) {
-        cancelAnimationFrame(this.streamAnimationFrame);
-        this.streamAnimationFrame = null;
+    followEnd(): void {
+      const content = this.$refs.content as HTMLElement;
+      const readAt = content.scrollTop;
+
+      if (content.scrollHeight - readAt - content.clientHeight > FOLLOW_DISTANCE) {
+        return;
       }
 
-      if (this.pendingText) {
-        this.suggestion += this.pendingText;
-        this.pendingText = '';
-        this.loading = !this.markdownLexer;
+      void this.$nextTick(() => {
+        if (content.scrollTop === readAt) {
+          content.scrollTop = content.scrollHeight;
+        }
+      });
+    },
+    async sendFollowUp(): Promise<void> {
+      const question = this.question.trim();
+
+      if (!question || this.followUpLoading || !this.initialAnswer) {
+        return;
+      }
+
+      const messages: AiConversationMessage[] = [
+        { role: 'assistant',
+          content: this.initialAnswer },
+      ];
+
+      for (const turn of this.followUps) {
+        if (turn.error) {
+          continue;
+        }
+
+        messages.push({ role: 'user',
+          content: turn.question });
+        messages.push({ role: 'assistant',
+          content: turn.answer });
+      }
+
+      messages.push({ role: 'user',
+        content: question });
+      this.followUps.push({ question,
+        answer: '',
+        blocks: [],
+        error: '' });
+      const turn = this.followUps[this.followUps.length - 1];
+
+      this.question = '';
+      this.followUpLoading = true;
+      const controller = new AbortController();
+
+      this.followUpAbortController = controller;
+
+      let pacer: StreamPacer | undefined;
+      const stopPacer = (): void => pacer?.stop();
+
+      controller.signal.addEventListener('abort', stopPacer, { once: true });
+
+      try {
+        const lexer = await createIncrementalLexer();
+
+        pacer = createStreamPacer({
+          onText: (text) => {
+            turn.blocks = markRaw(lexer.append(text));
+          },
+        });
+
+        await aiApi.streamEventAiFollowUp(this.projectId, this.eventId, this.originalEventId, messages, {
+          signal: controller.signal,
+          onTextDelta: (delta) => {
+            turn.answer += delta;
+            pacer?.push(delta);
+          },
+          onError: (message) => {
+            pacer?.stop();
+            turn.answer = '';
+            turn.blocks = markRaw([]);
+            turn.error = message;
+          },
+        });
+
+        await pacer.drain();
+
+        if (!turn.error) {
+          turn.blocks = markRaw(lexer.reparse());
+        }
+
+        if (!turn.answer && !turn.error) {
+          turn.error = this.$t('event.ai.empty') as string;
+        }
+      } catch (error) {
+        pacer?.stop();
+
+        if (!isAbortError(error)) {
+          turn.error = this.$t('event.ai.error') as string;
+          console.error(error);
+        }
+      } finally {
+        controller.signal.removeEventListener('abort', stopPacer);
+        this.followUpLoading = false;
+        this.followUpAbortController = null;
       }
     },
   },
@@ -252,6 +404,33 @@ export default defineComponent({
 
   &__error {
     color: var(--color-indicator-critical);
+  }
+
+  &__turn {
+    width: 100%;
+    margin-block-start: var(--spacing-l);
+  }
+
+  &__question {
+    font-weight: 600;
+    white-space: pre-wrap;
+  }
+
+  &__answer {
+    margin-block-start: var(--spacing-s);
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+
+  &__form {
+    display: flex;
+    gap: var(--spacing-s);
+    padding: var(--spacing-m) var(--spacing-xl);
+  }
+
+  &__form textarea {
+    flex-grow: 1;
+    resize: vertical;
   }
 }
 </style>
