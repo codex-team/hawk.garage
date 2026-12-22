@@ -17,6 +17,10 @@
       {{ formattedTime }}
     </div>
     <div class="event-item__badge-container">
+      <ImpactLevel
+        v-if="event.impactScore != null && !isEventBlurred"
+        :score="event.impactScore"
+      />
       <EventBadge
         :event-count="count"
         :affected-users-count="affectedUsersCount"
@@ -37,7 +41,6 @@
         v-if="!isEventBlurred"
         class="event-item__release-status"
         :event="event"
-
       />
     </div>
     <UiButton
@@ -86,6 +89,7 @@ import EventMark from './EventMark';
 import EntityImage from '../utils/EntityImage';
 import EventBadge from './EventBadge.vue';
 import EventReleaseStatus from '../event/EventReleaseStatus.vue';
+import ImpactLevel from '../event/ImpactLevel.vue';
 import UiButton from '../utils/UiButton.vue';
 import UiCheckbox from '../forms/UiCheckbox.vue';
 import { prettyTime } from '@/utils/filters';
@@ -98,6 +102,7 @@ export default {
     EventMark,
     EventBadge,
     EventReleaseStatus,
+    ImpactLevel,
     Icon,
     EntityImage,
     UiButton,
@@ -306,8 +311,14 @@ export default {
     }
 
     &__badge-container {
+      display: flex;
+      align-items: center;
+      --metric-gap: 19px;
+      column-gap: var(--metric-gap);
       min-width: 92px;
-      margin-left: 19px;
+      margin-left: var(--metric-gap);
+
+      &:has(.impact-level) { min-width: calc(92px + 16px + var(--metric-gap)); }
     }
 
     &__info {

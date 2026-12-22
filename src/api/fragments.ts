@@ -227,3 +227,13 @@ export const WORKSPACE_PLAN = `
     }
   }
 `;
+
+// language=GraphQL
+/**
+ * Fragment represents the impact score of the event group; spread only into queries that display it
+ */
+export const IMPACT_SCORE_FRAGMENT = `
+  fragment EventImpactScore on Event {
+    impactScore
+  }
+`;

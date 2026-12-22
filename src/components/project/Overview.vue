@@ -20,7 +20,10 @@
           :workspace-name="workspace.name"
           :workspace-id="workspace.id"
         />
-        <EventsList ref="eventsList" />
+        <EventsList
+          ref="eventsList"
+          :overall="overall"
+        />
       </div>
     </div>
     <router-view />
@@ -31,6 +34,7 @@
 import EventsList from './EventsList.vue';
 import FiltersBar from './FiltersBar';
 import BlockedWorkspaceBanner from '../utils/BlockedWorkspaceBanner.vue';
+import { isImpactLevelOrder } from '@/types/events';
 import ProjectChart from './ProjectChart.vue';
 
 export default {
@@ -46,6 +50,15 @@ export default {
     };
   },
   computed: {
+    /**
+     * Whether the list shows one row per event group in an impact level order
+     *
+     * @returns {boolean}
+     */
+    overall(): boolean {
+      return isImpactLevelOrder(this.$store.getters.getProjectOrder(this.projectId));
+    },
+
     /**
      * Returns project id from the route
      *

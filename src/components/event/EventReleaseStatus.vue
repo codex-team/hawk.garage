@@ -1,25 +1,26 @@
 <template>
-  <span
+  <EventStatusLabel
     v-if="status"
     class="event-release-status"
     :class="`event-release-status--${status}`"
     :title="tooltip"
   >
     {{ $t(`event.releaseStatus.${status}`) }}
-  </span>
+  </EventStatusLabel>
 </template>
 
 <script lang="ts">
 import { defineComponent, type PropType } from 'vue';
 import type { HawkEvent } from '@/types/events';
 import { isMeaningfulRelease } from '@/utils';
+import EventStatusLabel from './EventStatusLabel.vue';
 
 type EventReleaseState = Pick<HawkEvent, 'firstSeenInRelease' | 'resolvedInRelease' | 'regressionInRelease' | 'isNew'>;
 
 export default defineComponent({
   name: 'EventReleaseStatus',
+  components: { EventStatusLabel },
   props: {
-
     event: {
       type: Object as PropType<EventReleaseState>,
       required: true,
@@ -65,23 +66,6 @@ export default defineComponent({
 
 <style scoped>
 .event-release-status {
-  display: inline-block;
-  min-width: 0;
-  max-width: 100%;
-  padding: 2px 9px;
-  overflow: hidden;
-
-  font-size: 11px;
-  font-weight: 600;
-  line-height: 16px;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-  vertical-align: middle;
-  background-color: transparent;
-  border: 1px solid currentColor;
-  border-radius: 999px;
-  cursor: help;
-
   &--firstSeen {
     color: var(--color-text-highlighted);
   }

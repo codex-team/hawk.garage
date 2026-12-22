@@ -1,13 +1,17 @@
 import { getDemoEventsByProjectId } from '@/api/mock-db';
+import { demoImpactScore } from '@/api/mock-db/impactScore';
 import type { DailyEventsPortion } from '@hawk.so/types';
 import { MILLISECONDS_IN_SECOND, SECONDS_IN_DAY } from '@/utils/time';
-import { EventsSortOrder, type EventsFilters } from '@/types/events';
+import { EventsSortOrder, isImpactLevelOrder, type EventsFilters } from '@/types/events';
 
 /**
  * Mock: fetchDailyEventsPortion
  *
  * Returns daily events portion using centralized demo events
  */
+/** Demo event with the impact score the demo assigns to its group */
+type ScoredDemoEvent = ReturnType<typeof getDemoEventsByProjectId>[number] & { impactScore: number };
+
 export default function mockFetchDailyEventsPortion(
   projectId?: string,
   _nextCursor: unknown = null,
@@ -21,6 +25,7 @@ export default function mockFetchDailyEventsPortion(
   const normalizedSearch = String(search || '').trim().toLowerCase();
 
   const filteredEvents = getDemoEventsByProjectId(projectId)
+    .map((event) => ({ ...event, impactScore: demoImpactScore(event.originalEventId) }))
     .filter((event) => {
       if (typeof filters.starred === 'boolean' && event.marks.starred !== filters.starred) {
         return false;
@@ -51,6 +56,24 @@ export default function mockFetchDailyEventsPortion(
 
       return second.timestamp - first.timestamp;
     });
+
+  if (isImpactLevelOrder(sort)) {
+    const direction = sort === EventsSortOrder.ImpactLevelHigh ? -1 : 1;
+    const scored = filteredEvents.filter((event): event is ScoredDemoEvent => event.impactScore !== null);
+
+    return {
+      nextCursor: null,
+      dailyEvents: scored
+        .sort((first, second) => direction * (second.impactScore - first.impactScore) || first.originalEventId.localeCompare(second.originalEventId))
+        .map(event => ({
+          id: `group-${event.originalEventId}`,
+          groupingTimestamp: event.timestamp,
+          count: event.totalCount,
+          affectedUsers: event.usersAffected,
+          event,
+        })),
+    };
+  }
 
   return {
     nextCursor: null,

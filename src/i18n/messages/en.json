@@ -142,7 +142,20 @@
       "sortOptions": {
         "byDate": "By time",
         "byCount": "By count",
-        "byAffectedUsers": "By affected users"
+        "byAffectedUsers": "By affected users",
+        "byImpactScore": "By impact score",
+        "switchToAscending": "Descending. Switch to ascending order",
+        "switchToDescending": "Ascending. Switch to descending order"
+      }
+    },
+    "impactLevel": {
+      "hint": "{level} impact level",
+      "levels": {
+        "Lowest": "Lowest",
+        "Low": "Low",
+        "Medium": "Medium",
+        "High": "High",
+        "Highest": "Highest"
       }
     },
     "placeholder": "No project selected",

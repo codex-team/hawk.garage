@@ -142,7 +142,20 @@
       "sortOptions": {
         "byDate": "По времени",
         "byCount": "По количеству",
-        "byAffectedUsers": "По пользователям"
+        "byAffectedUsers": "По пользователям",
+        "byImpactScore": "По оценке влияния",
+        "switchToAscending": "По убыванию. Сортировать по возрастанию",
+        "switchToDescending": "По возрастанию. Сортировать по убыванию"
+      }
+    },
+    "impactLevel": {
+      "hint": "{level} уровень влияния",
+      "levels": {
+        "Lowest": "Самый низкий",
+        "Low": "Низкий",
+        "Medium": "Средний",
+        "High": "Высокий",
+        "Highest": "Самый высокий"
       }
     },
     "placeholder": "Выберите проект",

@@ -18,7 +18,24 @@
       />
     </div>
     <div class="filters-bar__section">
-      <div class="filters-bar__name">
+      <button
+        v-if="impactLevelOrder"
+        type="button"
+        class="filters-bar__direction"
+        :data-direction="direction"
+        :title="directionHint"
+        :aria-label="directionHint"
+        @click="reverseImpactLevelOrder"
+      >
+        <Icon
+          symbol="sort"
+          class="filters-bar__sort-icon"
+        />
+      </button>
+      <div
+        v-else
+        class="filters-bar__name"
+      >
         <Icon
           symbol="sort"
           class="filters-bar__sort-icon"
@@ -28,7 +45,7 @@
         v-for="(value, key) in sortOptions"
         :key="key"
         :content="$t(`projects.filters.sortOptions.${value}`)"
-        :active="key === order"
+        :active="key === activeOrder"
         class="filters-bar__button"
         small
         @click="selectOrder(key)"
@@ -41,8 +58,11 @@
 import { defineComponent } from 'vue';
 import FlatButton from '../utils/FilterButton.vue';
 import Icon from '../utils/Icon.vue';
-import { EventsFilters, EventsSortOrder } from '../../types/events';
+import { EventsFilters, EventsSortOrder, isImpactLevelOrder, sortButtonOrder } from '../../types/events';
 import { SET_EVENTS_FILTERS, SET_EVENTS_ORDER } from '../../store/modules/events/actionTypes';
+
+/** Sort orders that have their own button; the low-first impact level order shares the button of the high-first one */
+type SortOption = Exclude<EventsSortOrder, EventsSortOrder.ImpactLevelLow>;
 
 interface FiltersBarData {
   /**
@@ -55,7 +75,7 @@ interface FiltersBarData {
     unresolved: EventsFilters;
     ignored: EventsFilters;
   };
-  sortOptions: Record<EventsSortOrder, string>;
+  sortOptions: Record<SortOption, string>;
   selectedOrder: EventsSortOrder;
   isLoading: boolean;
 }
@@ -93,6 +113,7 @@ export default defineComponent({
         [EventsSortOrder.ByDate]: 'byDate',
         [EventsSortOrder.ByCount]: 'byCount',
         [EventsSortOrder.ByAffectedUsers]: 'byAffectedUsers',
+        [EventsSortOrder.ImpactLevelHigh]: 'byImpactScore',
       },
       selectedOrder: EventsSortOrder.ByDate,
       isLoading: false,
@@ -110,6 +131,32 @@ export default defineComponent({
      */
     order(): EventsSortOrder {
       return this.$store.getters.getProjectOrder(this.projectId);
+    },
+    /**
+     * The order the active sort button selects: both impact level directions share one button
+     */
+    activeOrder(): EventsSortOrder {
+      return sortButtonOrder(this.order);
+    },
+    /**
+     * Whether an impact level order is active; only it has two directions
+     */
+    impactLevelOrder(): boolean {
+      return isImpactLevelOrder(this.order);
+    },
+    /**
+     * Direction of the active impact level order
+     */
+    direction(): 'ascending' | 'descending' {
+      return this.order === EventsSortOrder.ImpactLevelHigh ? 'descending' : 'ascending';
+    },
+    /**
+     * Hint of the direction control for the impact level order
+     */
+    directionHint(): string {
+      const key = this.direction === 'descending' ? 'switchToAscending' : 'switchToDescending';
+
+      return this.$t(`projects.filters.sortOptions.${key}`);
     },
     /**
      * Get key for selected filters
@@ -161,6 +208,13 @@ export default defineComponent({
 
       this.$emit('state-changed');
     },
+    /**
+     * Switch between the two impact level orders
+     */
+    reverseImpactLevelOrder(): void {
+      this.selectOrder(this.order === EventsSortOrder.ImpactLevelHigh ? EventsSortOrder.ImpactLevelLow : EventsSortOrder.ImpactLevelHigh);
+    },
+
     /**
      * Set new events sorting order
      *
@@ -219,6 +273,19 @@ export default defineComponent({
 </script>
 
 <style>
+  .filters-bar__direction {
+    display: inline-grid;
+    place-items: center;
+    padding: 7px;
+    background: transparent;
+    border: 0;
+    border-radius: 4px;
+    cursor: pointer;
+  }
+  .filters-bar__direction:hover { background: var(--color-bg-third); }
+  .filters-bar__direction .filters-bar__sort-icon { margin: 0; }
+  .filters-bar__direction[data-direction="ascending"] svg { transform: scaleY(-1); }
+
   .filters-bar {
     display: flex;
     justify-content: space-between;

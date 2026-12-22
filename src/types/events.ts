@@ -29,7 +29,36 @@ export enum EventsSortOrder {
   /**
    * Sort by affected users count
    */
-  ByAffectedUsers = 'BY_AFFECTED_USERS'
+  ByAffectedUsers = 'BY_AFFECTED_USERS',
+
+  /**
+   * Sort by impact level, highest score first
+   */
+  ImpactLevelHigh = 'BY_IMPACT_SCORE_DESC',
+
+  /**
+   * Sort by impact level, lowest score first
+   */
+  ImpactLevelLow = 'BY_IMPACT_SCORE_ASC'
+}
+
+/**
+ * Check whether an order lists one row per event group by impact level
+ * @param order - events sorting order
+ * @returns true for both impact level orders
+ */
+export function isImpactLevelOrder(order: EventsSortOrder): boolean {
+  return order === EventsSortOrder.ImpactLevelHigh || order === EventsSortOrder.ImpactLevelLow;
+}
+
+/**
+ * The order a sort button selects: both impact level directions share one button,
+ * daily orders select themselves
+ * @param order - events sorting order
+ * @returns Order to compare with the sort button keys
+ */
+export function sortButtonOrder(order: EventsSortOrder): EventsSortOrder {
+  return order === EventsSortOrder.ImpactLevelLow ? EventsSortOrder.ImpactLevelHigh : order;
 }
 
 /**
@@ -60,6 +89,11 @@ export interface HawkEvent {
    * Event id
    */
   id: string;
+
+  /**
+   * Impact score of the event group, from 0 to 1, or null until its first scoring
+   */
+  impactScore?: number | null;
 
   /**
    * Event catcher type

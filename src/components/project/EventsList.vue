@@ -31,12 +31,15 @@
         :key="date"
         class="events-list__group"
       >
-        <div class="events-list__date">
+        <div
+          v-if="!overall"
+          class="events-list__date"
+        >
           {{ formatGroupDate(date) }}
         </div>
         <EventItem
-          v-for="(dailyEventInfo, index) in eventsByDate"
-          :key="`${dailyEventInfo.groupHash}-${date}-${index}`"
+          v-for="dailyEventInfo in eventsByDate"
+          :key="dailyEventInfo.eventId"
           :last-occurrence-timestamp="getEvent(dailyEventInfo.eventId).timestamp"
           :count="dailyEventInfo.count"
           :affected-users-count="dailyEventInfo.affectedUsers"
@@ -110,10 +113,11 @@ const ASSIGNEE_FILTER_UNASSIGNED = '__filter_unassigned__';
 const ASSIGNEE_FILTER_ANY_ASSIGNEE = '__filter_any_assignee__';
 
 /**
- * Events list component grouped by days.
+ * Events list component: daily rows grouped by day, or one row per event group
+ * in an impact level order.
  *
  * Renders:
- * - date headers (prettyDate) for each group
+ * - date headers (prettyDate) for each daily group, none in an impact level order
  * - event items via `EventItem`
  * - loading skeleton or placeholder when there is no data
  * - a Load More button if more data is available
@@ -135,12 +139,13 @@ export default {
     UiSelect,
   },
   props: {
+    overall: Boolean,
     fallback: {
       type: String,
       default: 'simple',
     },
   },
-  setup() {
+  setup(props) {
     const dailyEvents = ref([]);
 
     const groupedByDate = computed(() => {
@@ -148,7 +153,7 @@ export default {
         return {};
       }
 
-      return groupByGroupingTimestamp(dailyEvents.value);
+      return props.overall ? { overall: dailyEvents.value } : groupByGroupingTimestamp(dailyEvents.value);
     });
 
     const flattenedDailyEventIds = computed(() => {
@@ -246,9 +251,9 @@ export default {
        */
       assigneesAnchorEl: null,
       /**
-       * When true, run reloadDailyEvents once the current load finishes (assignee changed mid-request)
+       * Id of the latest list request; a response of an older request is dropped
        */
-      pendingAssigneeReload: false,
+      latestRequestId: 0,
     };
   },
   created() {
@@ -389,13 +394,20 @@ export default {
      * @param overwrite - determine whenever we need to overwrite this.dailyEvents
      */
     async loadMoreEvents(overwrite) {
-      if (this.isLoading === true) {
-        return;
-      }
-
       if (this.noMore) {
         return;
       }
+
+      /**
+       * A next page waits for the request in flight. A new first page does not:
+       * its order or filters replaced the identity of the pending request, so
+       * that request is superseded and its response is dropped when it arrives.
+       */
+      if (this.isLoading === true && !overwrite) {
+        return;
+      }
+
+      const requestId = ++this.latestRequestId;
 
       this.isLoading = true;
 
@@ -409,6 +421,10 @@ export default {
           release: this.release,
           assignee: this.selectedAssigneeId || undefined,
         });
+
+        if (requestId !== this.latestRequestId) {
+          return;
+        }
 
         this.dailyEventsNextCursor = nextCursor;
         this.noMore = this.dailyEventsNextCursor === null;
@@ -424,8 +440,14 @@ export default {
         }
 
         this.syncSelectionWithVisibleRows();
+      } catch (error) {
+        if (requestId === this.latestRequestId) {
+          throw error;
+        }
       } finally {
-        this.isLoading = false;
+        if (requestId === this.latestRequestId) {
+          this.isLoading = false;
+        }
       }
     },
     /**
@@ -525,19 +547,7 @@ export default {
       void this.debouncedSearch(newVal);
     },
     selectedAssigneeId() {
-      if (this.isLoading) {
-        this.pendingAssigneeReload = true;
-
-        return;
-      }
-      this.pendingAssigneeReload = false;
       this.reloadDailyEvents();
-    },
-    isLoading(newVal) {
-      if (!newVal && this.pendingAssigneeReload) {
-        this.pendingAssigneeReload = false;
-        this.reloadDailyEvents();
-      }
     },
   },
 };
