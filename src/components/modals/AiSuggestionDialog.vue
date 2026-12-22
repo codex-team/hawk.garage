@@ -1,5 +1,8 @@
 <template>
-  <PopupDialog @close="$emit('close')">
+  <PopupDialog
+    class="ai-suggestion-dialog__overlay"
+    @close="$emit('close')"
+  >
     <div class="ai-suggestion-dialog">
       <div class="ai-suggestion-dialog__header">
         <Icon
@@ -52,20 +55,27 @@
         class="ai-suggestion-dialog__form"
         @submit.prevent="sendFollowUp"
       >
-        <textarea
-          v-model="question"
-          :placeholder="$t('event.ai.questionPlaceholder')"
-          :aria-label="$t('event.ai.questionPlaceholder')"
-          :disabled="followUpLoading"
-          maxlength="8000"
-          rows="2"
-        />
-        <button
-          type="submit"
-          :disabled="followUpLoading || !question.trim()"
-        >
-          {{ $t('event.ai.send') }}
-        </button>
+        <div class="ai-suggestion-dialog__composer">
+          <textarea
+            v-model="question"
+            class="ai-suggestion-dialog__input"
+            :placeholder="$t('event.ai.questionPlaceholder')"
+            :aria-label="$t('event.ai.questionPlaceholder')"
+            :disabled="followUpLoading"
+            maxlength="8000"
+            rows="1"
+            @keydown.enter.exact.prevent="sendFollowUp"
+          />
+          <CdxButton
+            class="ai-suggestion-dialog__send"
+            type="submit"
+            :aria-label="$t('event.ai.send')"
+            :aria-disabled="followUpLoading || !question.trim()"
+            :disabled="followUpLoading || !question.trim()"
+          >
+            ↑
+          </CdxButton>
+        </div>
       </form>
     </div>
   </PopupDialog>
@@ -75,6 +85,7 @@
 import PopupDialog from '../utils/PopupDialog.vue';
 import AiSuggestionSkeleton from './AiSuggestionSkeleton.vue';
 import Icon from '../utils/Icon.vue';
+import { Button as CdxButton } from '@codexteam/ui/vue';
 import * as aiApi from '@/api/ai';
 import type { AiConversationMessage } from '@/api/ai';
 import { isAbortError } from '@/utils/errors';
@@ -97,6 +108,7 @@ export default defineComponent({
     PopupDialog,
     AiSuggestionSkeleton,
     Icon,
+    CdxButton,
 
     /**
      * Loaded with the answer: the renderer and its table of character references are needed nowhere else.
@@ -289,6 +301,12 @@ export default defineComponent({
         error: '' });
       const turn = this.followUps[this.followUps.length - 1];
 
+      void this.$nextTick(() => {
+        const content = this.$refs.content as HTMLElement;
+
+        content.scrollTop = content.scrollHeight;
+      });
+
       this.question = '';
       this.followUpLoading = true;
       const controller = new AbortController();
@@ -301,8 +319,17 @@ export default defineComponent({
         await aiApi.streamEventAiFollowUp(this.projectId, this.eventId, this.originalEventId, messages, {
           signal: controller.signal,
           onTextDelta: (delta) => {
+            const content = this.$refs.content as HTMLElement;
+            const shouldFollow = content.scrollHeight - content.scrollTop - content.clientHeight <= FOLLOW_DISTANCE;
+
             turn.answer += delta;
             turn.blocks = markRaw(lexer.append(delta));
+
+            if (shouldFollow) {
+              void this.$nextTick(() => {
+                content.scrollTop = content.scrollHeight;
+              });
+            }
           },
           onError: (message) => {
             turn.answer = '';
@@ -336,7 +363,7 @@ export default defineComponent({
 .ai-suggestion-dialog {
   display: flex;
   flex-direction: column;
-  width: 720px;
+  width: min(720px, calc(100vw - var(--popup-dialog-gutter) * 2));
   height: min(600px, calc(100vh - var(--popup-dialog-gutter) * 2));
 
   &__header {
@@ -388,25 +415,86 @@ export default defineComponent({
   }
 
   &__question {
+    width: fit-content;
+    max-width: min(85%, 520px);
+    margin-inline-start: auto;
+    padding: var(--spacing-s) var(--spacing-m);
     font-weight: 600;
+    background: var(--base--bg-secondary-hover);
+    border-radius: 16px 16px 4px 16px;
     white-space: pre-wrap;
+    overflow-wrap: anywhere;
   }
 
   &__answer {
-    margin-block-start: var(--spacing-s);
+    margin-block-start: var(--spacing-m);
     white-space: pre-wrap;
     overflow-wrap: anywhere;
   }
 
   &__form {
-    display: flex;
-    gap: var(--spacing-s);
     padding: var(--spacing-m) var(--spacing-xl);
+    background: var(--base--bg-primary);
   }
 
-  &__form textarea {
+  &__composer {
+    display: flex;
+    align-items: center;
+    gap: var(--spacing-s);
+    padding-block: 5px;
+    padding-inline: 16px;
+    background-color: var(--color-bg-sidebar);
+    border-radius: var(--border-radius);
+  }
+
+  &__input {
     flex-grow: 1;
-    resize: vertical;
+    min-width: 0;
+    max-height: 160px;
+    padding: 5px 8px;
+    color: var(--base--text);
+    font: inherit;
+    line-height: 1.4;
+    background: transparent;
+    border: 0;
+    resize: none;
+
+    &:focus {
+      outline: none;
+    }
+  }
+
+  &__send {
+    flex-shrink: 0;
+    display: grid;
+    place-items: center;
+    width: 32px;
+    height: 32px;
+    padding: 0;
+    border-radius: 50%;
+    font-size: 18px;
+    line-height: 1;
+  }
+
+  @media (max-width: 600px) {
+    &__overlay {
+      --popup-dialog-gutter: 12px;
+    }
+
+    &__overlay .popup-dialog__close-button {
+      top: 8px;
+      right: 8px;
+      z-index: 1;
+    }
+
+    &__header {
+      padding-inline-end: 48px;
+    }
+
+    &__content,
+    &__form {
+      padding-inline: var(--spacing-m);
+    }
   }
 }
 </style>
