@@ -73,7 +73,10 @@
             :aria-disabled="followUpLoading || !question.trim()"
             :disabled="followUpLoading || !question.trim()"
           >
-            ↑
+            <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-arrow-up preview-icon" aria-hidden="true">
+              <path d="m5 12 7-7 7 7" />
+              <path d="M12 19V5" />
+            </svg>
           </CdxButton>
         </div>
       </form>
@@ -310,33 +313,47 @@ export default defineComponent({
       this.question = '';
       this.followUpLoading = true;
       const controller = new AbortController();
+      let pacer: StreamPacer | undefined;
+      const stopPacer = (): void => pacer?.stop();
 
       this.followUpAbortController = controller;
+      controller.signal.addEventListener('abort', stopPacer, { once: true });
 
       try {
         const lexer = await createIncrementalLexer();
+        pacer = createStreamPacer({
+          onText: (text) => {
+            const content = this.$refs.content as HTMLElement;
+            const readAt = content.scrollTop;
+            const shouldFollow = content.scrollHeight - readAt - content.clientHeight <= FOLLOW_DISTANCE;
+
+            turn.blocks = markRaw(lexer.append(text));
+
+            if (shouldFollow) {
+              void this.$nextTick(() => {
+                if (content.scrollTop === readAt) {
+                  content.scrollTop = content.scrollHeight;
+                }
+              });
+            }
+          },
+        });
 
         await aiApi.streamEventAiFollowUp(this.projectId, this.eventId, this.originalEventId, messages, {
           signal: controller.signal,
           onTextDelta: (delta) => {
-            const content = this.$refs.content as HTMLElement;
-            const shouldFollow = content.scrollHeight - content.scrollTop - content.clientHeight <= FOLLOW_DISTANCE;
-
             turn.answer += delta;
-            turn.blocks = markRaw(lexer.append(delta));
-
-            if (shouldFollow) {
-              void this.$nextTick(() => {
-                content.scrollTop = content.scrollHeight;
-              });
-            }
+            pacer?.push(delta);
           },
           onError: (message) => {
+            pacer?.stop();
             turn.answer = '';
             turn.blocks = markRaw([]);
             turn.error = message;
           },
         });
+
+        await pacer.drain();
 
         if (!turn.error) {
           turn.blocks = markRaw(lexer.reparse());
@@ -346,11 +363,14 @@ export default defineComponent({
           turn.error = this.$t('event.ai.empty') as string;
         }
       } catch (error) {
+        pacer?.stop();
+
         if (!isAbortError(error)) {
           turn.error = this.$t('event.ai.error') as string;
           console.error(error);
         }
       } finally {
+        controller.signal.removeEventListener('abort', stopPacer);
         this.followUpLoading = false;
         this.followUpAbortController = null;
       }
@@ -428,7 +448,6 @@ export default defineComponent({
 
   &__answer {
     margin-block-start: var(--spacing-m);
-    white-space: pre-wrap;
     overflow-wrap: anywhere;
   }
 
@@ -471,9 +490,13 @@ export default defineComponent({
     width: 32px;
     height: 32px;
     padding: 0;
-    border-radius: 50%;
+    border-radius: var(--border-radius);
     font-size: 18px;
     line-height: 1;
+
+    svg {
+      fill: none;
+    }
   }
 
   @media (max-width: 600px) {
