@@ -321,6 +321,7 @@ export default defineComponent({
 
       try {
         const lexer = await createIncrementalLexer();
+
         pacer = createStreamPacer({
           onText: (text) => {
             const content = this.$refs.content as HTMLElement;
