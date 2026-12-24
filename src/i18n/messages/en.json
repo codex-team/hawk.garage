@@ -560,6 +560,8 @@
       "ask": "Ask AI",
       "empty": "Could not get an answer from AI",
       "error": "An error occurred while getting an AI answer",
+      "questionPlaceholder": "Ask a follow-up question",
+      "send": "Ask",
       "titlePrefix": "Error"
     },
     "repetitions": {

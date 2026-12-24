@@ -4,11 +4,13 @@ import type { AiSuggestionStreamOptions } from '@/api/ai';
 import type * as Markdown from '@/utils/markdown';
 import Dialog from './AiSuggestionDialog.vue';
 
-const { stream, loadView, loadLexer } = vi.hoisted(() => ({ stream: vi.fn(),
+const { stream, followUp, loadView, loadLexer } = vi.hoisted(() => ({ stream: vi.fn(),
+  followUp: vi.fn(),
   loadView: vi.fn(),
   loadLexer: vi.fn() }));
 
-vi.mock('@/api/ai', () => ({ streamEventAiSuggestion: stream }));
+vi.mock('@/api/ai', () => ({ streamEventAiSuggestion: stream,
+  streamEventAiFollowUp: followUp }));
 vi.mock('@/utils/loadAsyncComponent', async (importOriginal) => {
   const original = await importOriginal<{ loadAsyncComponent: <T extends Component>(loader: () => Promise<{ default: T }>) => () => Promise<{ default: T }> }>();
 
@@ -63,6 +65,7 @@ beforeEach(() => {
   options = undefined;
   loadView.mockResolvedValue(undefined);
   loadLexer.mockResolvedValue(undefined);
+  followUp.mockReset();
   stream.mockImplementation((_project, _event, _original, callbacks) => {
     options = callbacks;
 
@@ -70,6 +73,63 @@ beforeEach(() => {
       resolveStream = resolve;
       rejectStream = reject;
     });
+  });
+});
+
+describe('AiSuggestionDialog follow-up', () => {
+  it('sends the initial answer and question, then shows the streamed reply', async () => {
+    const host = await mount();
+
+    options!.onTextDelta('Initial answer.');
+    resolveStream();
+    await vi.runAllTimersAsync();
+    await nextTick();
+    const input = host.querySelector('textarea')!;
+
+    input.value = 'Why?';
+    input.dispatchEvent(new Event('input'));
+    await nextTick();
+    followUp.mockImplementation((_project, _event, _original, _messages, callbacks: AiSuggestionStreamOptions) => {
+      callbacks.onTextDelta('Because of the event.');
+
+      return Promise.resolve();
+    });
+    host.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true,
+      cancelable: true }));
+    await vi.waitFor(() => expect(host.textContent).toContain('Because of the event.'));
+
+    expect(followUp.mock.calls[0][3]).toEqual([
+      { role: 'assistant',
+        content: 'Initial answer.' },
+      { role: 'user',
+        content: 'Why?' },
+    ]);
+  });
+
+  it('keeps the first answer when a follow-up is refused', async () => {
+    const host = await mount();
+
+    options!.onTextDelta('Initial answer.');
+    resolveStream();
+    await vi.runAllTimersAsync();
+    await nextTick();
+    const input = host.querySelector('textarea')!;
+
+    input.value = 'Why?';
+    input.dispatchEvent(new Event('input'));
+    await nextTick();
+    followUp.mockImplementation((_project, _event, _original, _messages, callbacks: AiSuggestionStreamOptions) => {
+      callbacks.onTextDelta('Withdrawn text');
+      callbacks.onError('Answer refused');
+
+      return Promise.resolve();
+    });
+    host.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true,
+      cancelable: true }));
+    await vi.waitFor(() => expect(host.textContent).toContain('Answer refused'));
+
+    expect(host.textContent).toContain('Initial answer.');
+    expect(host.textContent).not.toContain('Withdrawn text');
   });
 });
 

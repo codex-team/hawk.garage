@@ -1,5 +1,8 @@
 <template>
-  <PopupDialog @close="$emit('close')">
+  <PopupDialog
+    class="ai-suggestion-dialog__overlay"
+    @close="$emit('close')"
+  >
     <div class="ai-suggestion-dialog">
       <div class="ai-suggestion-dialog__header">
         <Icon
@@ -25,8 +28,58 @@
           >
             {{ error }}
           </div>
+          <div
+            v-for="(turn, index) in followUps"
+            :key="index"
+            class="ai-suggestion-dialog__turn"
+          >
+            <div class="ai-suggestion-dialog__question">
+              {{ turn.question }}
+            </div>
+            <MarkdownView
+              v-if="turn.blocks.length"
+              class="ai-suggestion-dialog__answer"
+              :blocks="turn.blocks"
+            />
+            <div
+              v-if="turn.error"
+              class="ai-suggestion-dialog__error"
+            >
+              {{ turn.error }}
+            </div>
+          </div>
         </template>
       </div>
+      <form
+        v-if="initialComplete && !error && initialAnswer && followUps.filter(turn => !turn.error).length < 5"
+        class="ai-suggestion-dialog__form"
+        @submit.prevent="sendFollowUp"
+      >
+        <div class="ai-suggestion-dialog__composer">
+          <textarea
+            v-model="question"
+            class="ai-suggestion-dialog__input"
+            :placeholder="$t('event.ai.questionPlaceholder')"
+            :aria-label="$t('event.ai.questionPlaceholder')"
+            :disabled="followUpLoading"
+            maxlength="8000"
+            rows="1"
+            @keydown.enter.exact.prevent="sendFollowUp"
+          />
+          <CdxButton
+            class="ai-suggestion-dialog__send"
+            type="submit"
+            :aria-label="$t('event.ai.send')"
+            :aria-disabled="followUpLoading || !question.trim()"
+            :disabled="followUpLoading || !question.trim()"
+          >
+            <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-arrow-up preview-icon" aria-hidden="true">
+              <path d="m5 12 7-7 7 7" />
+              <path d="M12 19V5" />
+            </svg>
+          </CdxButton>
+        </div>
+      </form>
     </div>
   </PopupDialog>
 </template>
@@ -35,7 +88,9 @@
 import PopupDialog from '../utils/PopupDialog.vue';
 import AiSuggestionSkeleton from './AiSuggestionSkeleton.vue';
 import Icon from '../utils/Icon.vue';
+import { Button as CdxButton } from '@codexteam/ui/vue';
 import * as aiApi from '@/api/ai';
+import type { AiConversationMessage } from '@/api/ai';
 import { isAbortError } from '@/utils/errors';
 import { loadAsyncComponent } from '@/utils/loadAsyncComponent';
 import { createIncrementalLexer, type IncrementalLexer } from '@/utils/markdown';
@@ -56,6 +111,7 @@ export default defineComponent({
     PopupDialog,
     AiSuggestionSkeleton,
     Icon,
+    CdxButton,
 
     /**
      * Loaded with the answer: the renderer and its table of character references are needed nowhere else.
@@ -91,6 +147,15 @@ export default defineComponent({
        * Blocks of AI answer to render. Kept raw: tokens are only read, never changed.
        */
       blocks: [] as Token[],
+      initialAnswer: '',
+      initialComplete: false,
+      question: '',
+      followUps: [] as { question: string;
+        answer: string;
+        blocks: Token[];
+        error: string; }[],
+      followUpLoading: false,
+      followUpAbortController: null as AbortController | null,
       streamAbortController: new AbortController(),
     };
   },
@@ -152,6 +217,7 @@ export default defineComponent({
       await Promise.all([rendererReady, lexerReady, aiApi.streamEventAiSuggestion(this.projectId, this.eventId, this.originalEventId, {
         signal: this.streamAbortController.signal,
         onTextDelta: (delta) => {
+          this.initialAnswer += delta;
           if (pacer) {
             pacer.push(delta);
           } else {
@@ -164,6 +230,7 @@ export default defineComponent({
            */
           pacer?.stop();
           pendingText = '';
+          this.initialAnswer = '';
           this.blocks = markRaw([]);
           this.error = message;
           this.loading = !viewReady;
@@ -197,11 +264,118 @@ export default defineComponent({
 
       if (!this.streamAbortController.signal.aborted) {
         this.loading = false;
+        this.initialComplete = true;
       }
     }
   },
   beforeUnmount() {
     this.streamAbortController.abort();
+    this.followUpAbortController?.abort();
+  },
+  methods: {
+    async sendFollowUp(): Promise<void> {
+      const question = this.question.trim();
+
+      if (!question || this.followUpLoading || !this.initialAnswer) {
+        return;
+      }
+
+      const messages: AiConversationMessage[] = [
+        { role: 'assistant',
+          content: this.initialAnswer },
+      ];
+
+      for (const turn of this.followUps) {
+        if (turn.error) {
+          continue;
+        }
+
+        messages.push({ role: 'user',
+          content: turn.question });
+        messages.push({ role: 'assistant',
+          content: turn.answer });
+      }
+
+      messages.push({ role: 'user',
+        content: question });
+      this.followUps.push({ question,
+        answer: '',
+        blocks: [],
+        error: '' });
+      const turn = this.followUps[this.followUps.length - 1];
+
+      void this.$nextTick(() => {
+        const content = this.$refs.content as HTMLElement;
+
+        content.scrollTop = content.scrollHeight;
+      });
+
+      this.question = '';
+      this.followUpLoading = true;
+      const controller = new AbortController();
+      let pacer: StreamPacer | undefined;
+      const stopPacer = (): void => pacer?.stop();
+
+      this.followUpAbortController = controller;
+      controller.signal.addEventListener('abort', stopPacer, { once: true });
+
+      try {
+        const lexer = await createIncrementalLexer();
+
+        pacer = createStreamPacer({
+          onText: (text) => {
+            const content = this.$refs.content as HTMLElement;
+            const readAt = content.scrollTop;
+            const shouldFollow = content.scrollHeight - readAt - content.clientHeight <= FOLLOW_DISTANCE;
+
+            turn.blocks = markRaw(lexer.append(text));
+
+            if (shouldFollow) {
+              void this.$nextTick(() => {
+                if (content.scrollTop === readAt) {
+                  content.scrollTop = content.scrollHeight;
+                }
+              });
+            }
+          },
+        });
+
+        await aiApi.streamEventAiFollowUp(this.projectId, this.eventId, this.originalEventId, messages, {
+          signal: controller.signal,
+          onTextDelta: (delta) => {
+            turn.answer += delta;
+            pacer?.push(delta);
+          },
+          onError: (message) => {
+            pacer?.stop();
+            turn.answer = '';
+            turn.blocks = markRaw([]);
+            turn.error = message;
+          },
+        });
+
+        await pacer.drain();
+
+        if (!turn.error) {
+          turn.blocks = markRaw(lexer.reparse());
+        }
+
+        if (!turn.answer && !turn.error) {
+          turn.error = this.$t('event.ai.empty') as string;
+        }
+      } catch (error) {
+        pacer?.stop();
+
+        if (!isAbortError(error)) {
+          turn.error = this.$t('event.ai.error') as string;
+          console.error(error);
+        }
+      } finally {
+        controller.signal.removeEventListener('abort', stopPacer);
+        this.followUpLoading = false;
+        this.followUpAbortController = null;
+      }
+    },
   },
 });
 </script>
@@ -210,7 +384,7 @@ export default defineComponent({
 .ai-suggestion-dialog {
   display: flex;
   flex-direction: column;
-  width: 720px;
+  width: min(720px, calc(100vw - var(--popup-dialog-gutter) * 2));
   height: min(600px, calc(100vh - var(--popup-dialog-gutter) * 2));
 
   &__header {
@@ -254,6 +428,97 @@ export default defineComponent({
 
   &__error {
     color: var(--color-indicator-critical);
+  }
+
+  &__turn {
+    width: 100%;
+    margin-block-start: var(--spacing-l);
+  }
+
+  &__question {
+    width: fit-content;
+    max-width: min(85%, 520px);
+    margin-inline-start: auto;
+    padding: var(--spacing-s) var(--spacing-m);
+    font-weight: 600;
+    background: var(--base--bg-secondary-hover);
+    border-radius: 16px 16px 4px 16px;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+
+  &__answer {
+    margin-block-start: var(--spacing-m);
+    overflow-wrap: anywhere;
+  }
+
+  &__form {
+    padding: var(--spacing-m) var(--spacing-xl);
+    background: var(--base--bg-primary);
+  }
+
+  &__composer {
+    display: flex;
+    align-items: center;
+    gap: var(--spacing-s);
+    padding-block: 5px;
+    padding-inline: 16px;
+    background-color: var(--color-bg-sidebar);
+    border-radius: var(--border-radius);
+  }
+
+  &__input {
+    flex-grow: 1;
+    min-width: 0;
+    max-height: 160px;
+    padding: 5px 8px;
+    color: var(--base--text);
+    font: inherit;
+    line-height: 1.4;
+    background: transparent;
+    border: 0;
+    resize: none;
+
+    &:focus {
+      outline: none;
+    }
+  }
+
+  &__send {
+    flex-shrink: 0;
+    display: grid;
+    place-items: center;
+    width: 32px;
+    height: 32px;
+    padding: 0;
+    border-radius: var(--border-radius);
+    font-size: 18px;
+    line-height: 1;
+
+    svg {
+      fill: none;
+    }
+  }
+
+  @media (max-width: 600px) {
+    &__overlay {
+      --popup-dialog-gutter: 12px;
+    }
+
+    &__overlay .popup-dialog__close-button {
+      top: 8px;
+      right: 8px;
+      z-index: 1;
+    }
+
+    &__header {
+      padding-inline-end: 48px;
+    }
+
+    &__content,
+    &__form {
+      padding-inline: var(--spacing-m);
+    }
   }
 }
 </style>
