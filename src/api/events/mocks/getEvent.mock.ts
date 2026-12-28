@@ -1,4 +1,5 @@
 import { getDemoEventsByProjectId } from '@/api/mock-db';
+import { demoImpactScore } from '@/api/mock-db/impactScore';
 import type { HawkEvent } from '@hawk.so/types';
 
 /**
@@ -17,5 +18,5 @@ export default function mockGetEvent(
     item.id === eventId || item.originalEventId === originalEventId
   ) || events[0];
 
-  return event ?? null;
+  return event ? { ...event, impactScore: demoImpactScore(event.originalEventId) } : null;
 }

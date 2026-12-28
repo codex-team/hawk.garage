@@ -27,16 +27,19 @@
     />
     <template v-if="hasItems">
       <div
-        v-for="(eventsByDate, date) in groupedByDate"
-        :key="date"
+        v-for="(group, groupKey) in rowGroups"
+        :key="groupKey"
         class="events-list__group"
       >
-        <div class="events-list__date">
-          {{ formatGroupDate(date) }}
+        <div
+          v-if="byDay"
+          class="events-list__date"
+        >
+          {{ formatGroupDate(groupKey) }}
         </div>
         <EventItem
-          v-for="(dailyEventInfo, index) in eventsByDate"
-          :key="`${dailyEventInfo.groupHash}-${date}-${index}`"
+          v-for="dailyEventInfo in group"
+          :key="dailyEventInfo.eventId"
           :last-occurrence-timestamp="getEvent(dailyEventInfo.eventId).timestamp"
           :count="dailyEventInfo.count"
           :affected-users-count="dailyEventInfo.affectedUsers"
@@ -99,6 +102,7 @@ import { prettyDate } from '@/utils/filters';
 import AssigneesList from '../event/AssigneesList';
 import { mapGetters } from 'vuex';
 import { FETCH_PROJECT_OVERVIEW } from '../../store/modules/events/actionTypes';
+import { EventsListRows } from '@/types/events';
 
 import SearchField from '../forms/SearchField';
 import EmptyState from '../utils/EmptyState.vue';
@@ -110,10 +114,10 @@ const ASSIGNEE_FILTER_UNASSIGNED = '__filter_unassigned__';
 const ASSIGNEE_FILTER_ANY_ASSIGNEE = '__filter_any_assignee__';
 
 /**
- * Events list component grouped by days.
+ * Events list component.
  *
  * Renders:
- * - date headers (prettyDate) for each group
+ * - day headers (prettyDate) above the rows of each day; none when the list shows one row per event group
  * - event items via `EventItem`
  * - loading skeleton or placeholder when there is no data
  * - a Load More button if more data is available
@@ -135,27 +139,39 @@ export default {
     UiSelect,
   },
   props: {
+    /**
+     * Rows of the list: one per day, or one per event group across all days
+     */
+    rows: {
+      type: String,
+      default: EventsListRows.ByDay,
+    },
     fallback: {
       type: String,
       default: 'simple',
     },
   },
-  setup() {
+  setup(props) {
     const dailyEvents = ref([]);
 
-    const groupedByDate = computed(() => {
+    const byDay = computed(() => props.rows === EventsListRows.ByDay);
+
+    /**
+     * Rows of the list by their group: one group per day, or all rows in a single group
+     */
+    const rowGroups = computed(() => {
       if (!dailyEvents.value.length) {
         return {};
       }
 
-      return groupByGroupingTimestamp(dailyEvents.value);
+      return byDay.value ? groupByGroupingTimestamp(dailyEvents.value) : { all: dailyEvents.value };
     });
 
     const flattenedDailyEventIds = computed(() => {
       const flat = [];
 
-      for (const date of Object.keys(groupedByDate.value)) {
-        for (const dailyEventInfo of groupedByDate.value[date]) {
+      for (const group of Object.values(rowGroups.value)) {
+        for (const dailyEventInfo of group) {
           flat.push(dailyEventInfo.eventId);
         }
       }
@@ -178,7 +194,8 @@ export default {
      */
     return {
       dailyEvents,
-      groupedByDate,
+      byDay,
+      rowGroups,
       selectedRowIds,
       selectionModeActive,
       selectedCount,
@@ -246,9 +263,9 @@ export default {
        */
       assigneesAnchorEl: null,
       /**
-       * When true, run reloadDailyEvents once the current load finishes (assignee changed mid-request)
+       * Id of the latest list request; a response of an older request is dropped
        */
-      pendingAssigneeReload: false,
+      latestRequestId: 0,
     };
   },
   created() {
@@ -384,18 +401,25 @@ export default {
       return prettyDate(this.getDay(date));
     },
     /**
-     * Load older events to the list
+     * Load a page of events: the next one, or the first one that replaces the list
      *
-     * @param overwrite - determine whenever we need to overwrite this.dailyEvents
+     * @param overwrite - whether the loaded page replaces the list instead of being appended to it
      */
     async loadMoreEvents(overwrite) {
-      if (this.isLoading === true) {
-        return;
-      }
-
       if (this.noMore) {
         return;
       }
+
+      /**
+       * The next page waits for the request in flight. A new first page, requested when the order
+       * or the filters change, is sent at once: the request in flight is superseded and its response
+       * is dropped on arrival (see the checks against latestRequestId below).
+       */
+      if (this.isLoading === true && !overwrite) {
+        return;
+      }
+
+      const requestId = ++this.latestRequestId;
 
       this.isLoading = true;
 
@@ -409,6 +433,10 @@ export default {
           release: this.release,
           assignee: this.selectedAssigneeId || undefined,
         });
+
+        if (requestId !== this.latestRequestId) {
+          return;
+        }
 
         this.dailyEventsNextCursor = nextCursor;
         this.noMore = this.dailyEventsNextCursor === null;
@@ -424,8 +452,14 @@ export default {
         }
 
         this.syncSelectionWithVisibleRows();
+      } catch (error) {
+        if (requestId === this.latestRequestId) {
+          throw error;
+        }
       } finally {
-        this.isLoading = false;
+        if (requestId === this.latestRequestId) {
+          this.isLoading = false;
+        }
       }
     },
     /**
@@ -525,19 +559,7 @@ export default {
       void this.debouncedSearch(newVal);
     },
     selectedAssigneeId() {
-      if (this.isLoading) {
-        this.pendingAssigneeReload = true;
-
-        return;
-      }
-      this.pendingAssigneeReload = false;
       this.reloadDailyEvents();
-    },
-    isLoading(newVal) {
-      if (!newVal && this.pendingAssigneeReload) {
-        this.pendingAssigneeReload = false;
-        this.reloadDailyEvents();
-      }
     },
   },
 };

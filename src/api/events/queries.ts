@@ -1,4 +1,4 @@
-import { EVENT_FRAGMENT } from '../fragments';
+import { EVENT_FRAGMENT, IMPACT_SCORE_FRAGMENT } from '../fragments';
 
 // language=GraphQL
 /**
@@ -9,11 +9,13 @@ export const QUERY_EVENT = `
     project(projectId: $projectId) {
       event(eventId: $eventId, originalEventId: $originalEventId) {
         ...Event
+        ...EventImpactScore
       }
     }
   }
 
   ${EVENT_FRAGMENT}
+  ${IMPACT_SCORE_FRAGMENT}
 `;
 
 export const QUERY_PROJECT_DAILY_EVENTS = `
@@ -40,6 +42,7 @@ export const QUERY_PROJECT_DAILY_EVENTS = `
           groupingTimestamp
           event {
             ...Event
+            ...EventImpactScore
           }
         }
       }
@@ -47,6 +50,7 @@ export const QUERY_PROJECT_DAILY_EVENTS = `
   }
 
   ${EVENT_FRAGMENT}
+  ${IMPACT_SCORE_FRAGMENT}
 `;
 
 // language=GraphQL

@@ -29,7 +29,88 @@ export enum EventsSortOrder {
   /**
    * Sort by affected users count
    */
-  ByAffectedUsers = 'BY_AFFECTED_USERS'
+  ByAffectedUsers = 'BY_AFFECTED_USERS',
+
+  /**
+   * Sort by impact score, from the highest to the lowest
+   */
+  ByImpactScoreDesc = 'BY_IMPACT_SCORE_DESC',
+
+  /**
+   * Sort by impact score, from the lowest to the highest
+   */
+  ByImpactScoreAsc = 'BY_IMPACT_SCORE_ASC'
+}
+
+/**
+ * Rows the event list shows
+ */
+export enum EventsListRows {
+  /**
+   * One row per day under its day heading
+   */
+  ByDay = 'byDay',
+
+  /**
+   * One row per event group across all days, without day headings
+   */
+  ByEventGroup = 'byEventGroup'
+}
+
+/**
+ * One sort button of the event list
+ */
+export interface EventsSortOption {
+  /**
+   * Key of the button text under projects.filters.sortOptions
+   */
+  label: string;
+
+  /**
+   * Orders from the highest value to the lowest: the button selects the first one,
+   * the direction control switches to the second one when it exists
+   */
+  orders: [EventsSortOrder] | [EventsSortOrder, EventsSortOrder];
+
+  /**
+   * Rows of the list in every order of the option
+   */
+  rows: EventsListRows;
+}
+
+/**
+ * Sort options of the event list, in the order of the sort buttons
+ */
+export const EVENTS_SORT_OPTIONS: readonly EventsSortOption[] = [
+  {
+    label: 'byDate',
+    orders: [EventsSortOrder.ByDate],
+    rows: EventsListRows.ByDay,
+  },
+  {
+    label: 'byCount',
+    orders: [EventsSortOrder.ByCount],
+    rows: EventsListRows.ByDay,
+  },
+  {
+    label: 'byAffectedUsers',
+    orders: [EventsSortOrder.ByAffectedUsers],
+    rows: EventsListRows.ByDay,
+  },
+  {
+    label: 'byImpactScore',
+    orders: [EventsSortOrder.ByImpactScoreDesc, EventsSortOrder.ByImpactScoreAsc],
+    rows: EventsListRows.ByEventGroup,
+  },
+];
+
+/**
+ * Sort option that serves an events sort order
+ * @param order - events sorting order
+ * @returns The option, or undefined for a value that is not an order
+ */
+export function eventsSortOptionOf(order: EventsSortOrder): EventsSortOption | undefined {
+  return EVENTS_SORT_OPTIONS.find(({ orders }) => orders.includes(order));
 }
 
 /**
@@ -60,6 +141,11 @@ export interface HawkEvent {
    * Event id
    */
   id: string;
+
+  /**
+   * Impact score of the event group, from 0 to 1, or null until its first scoring
+   */
+  impactScore?: number | null;
 
   /**
    * Event catcher type

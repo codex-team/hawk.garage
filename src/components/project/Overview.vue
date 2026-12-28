@@ -20,7 +20,10 @@
           :workspace-name="workspace.name"
           :workspace-id="workspace.id"
         />
-        <EventsList ref="eventsList" />
+        <EventsList
+          ref="eventsList"
+          :rows="rows"
+        />
       </div>
     </div>
     <router-view />
@@ -31,6 +34,7 @@
 import EventsList from './EventsList.vue';
 import FiltersBar from './FiltersBar';
 import BlockedWorkspaceBanner from '../utils/BlockedWorkspaceBanner.vue';
+import { EventsListRows, eventsSortOptionOf } from '@/types/events';
 import ProjectChart from './ProjectChart.vue';
 
 export default {
@@ -46,6 +50,15 @@ export default {
     };
   },
   computed: {
+    /**
+     * Rows of the event list in the current sort order
+     *
+     * @returns {EventsListRows}
+     */
+    rows() {
+      return eventsSortOptionOf(this.$store.getters.getProjectOrder(this.projectId))?.rows || EventsListRows.ByDay;
+    },
+
     /**
      * Returns project id from the route
      *
