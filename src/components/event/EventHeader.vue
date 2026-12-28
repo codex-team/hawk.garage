@@ -61,7 +61,11 @@
         <EventReleaseStatus
           v-if="!loading"
           :event="event"
-
+        />
+        <ImpactLevel
+          v-if="!loading && event.impactScore != null"
+          :score="event.impactScore"
+          show-level
         />
       </div>
 
@@ -167,6 +171,7 @@ import { Button as CdxButton, usePopover } from '@codexteam/ui/vue';
 import EventActionsMenu from './EventActionsMenu.vue';
 import AiSuggestionDialog from '../modals/AiSuggestionDialog.vue';
 import EventReleaseStatus from './EventReleaseStatus.vue';
+import ImpactLevel from './ImpactLevel.vue';
 
 export default defineComponent({
   name: 'EventHeader',
@@ -181,6 +186,7 @@ export default defineComponent({
     ProjectBadge,
     AiSuggestionDialog,
     EventReleaseStatus,
+    ImpactLevel,
   },
   mixins: [projectBadges],
   props: {

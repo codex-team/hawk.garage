@@ -18,20 +18,37 @@
       />
     </div>
     <div class="filters-bar__section">
-      <div class="filters-bar__name">
+      <button
+        v-if="oppositeOrder"
+        type="button"
+        class="filters-bar__direction"
+        :data-direction="direction"
+        :title="directionHint"
+        :aria-label="directionHint"
+        @click="selectOrder(oppositeOrder)"
+      >
+        <Icon
+          symbol="sort"
+          class="filters-bar__sort-icon"
+        />
+      </button>
+      <div
+        v-else
+        class="filters-bar__name"
+      >
         <Icon
           symbol="sort"
           class="filters-bar__sort-icon"
         />
       </div>
       <FlatButton
-        v-for="(value, key) in sortOptions"
-        :key="key"
-        :content="$t(`projects.filters.sortOptions.${value}`)"
-        :active="key === order"
+        v-for="option in sortOptions"
+        :key="option.label"
+        :content="$t(`projects.filters.sortOptions.${option.label}`)"
+        :active="option === sortOption"
         class="filters-bar__button"
         small
-        @click="selectOrder(key)"
+        @click="selectOrder(option.orders[0])"
       />
     </div>
   </div>
@@ -41,7 +58,7 @@
 import { defineComponent } from 'vue';
 import FlatButton from '../utils/FilterButton.vue';
 import Icon from '../utils/Icon.vue';
-import { EventsFilters, EventsSortOrder } from '../../types/events';
+import { EventsFilters, EventsSortOrder, EVENTS_SORT_OPTIONS, eventsSortOptionOf, type EventsSortOption } from '../../types/events';
 import { SET_EVENTS_FILTERS, SET_EVENTS_ORDER } from '../../store/modules/events/actionTypes';
 
 interface FiltersBarData {
@@ -55,7 +72,6 @@ interface FiltersBarData {
     unresolved: EventsFilters;
     ignored: EventsFilters;
   };
-  sortOptions: Record<EventsSortOrder, string>;
   selectedOrder: EventsSortOrder;
   isLoading: boolean;
 }
@@ -86,14 +102,6 @@ export default defineComponent({
           ignored: true,
         },
       },
-      /**
-       * Available sort options
-       */
-      sortOptions: {
-        [EventsSortOrder.ByDate]: 'byDate',
-        [EventsSortOrder.ByCount]: 'byCount',
-        [EventsSortOrder.ByAffectedUsers]: 'byAffectedUsers',
-      },
       selectedOrder: EventsSortOrder.ByDate,
       isLoading: false,
     };
@@ -110,6 +118,38 @@ export default defineComponent({
      */
     order(): EventsSortOrder {
       return this.$store.getters.getProjectOrder(this.projectId);
+    },
+    /**
+     * Sort buttons of the event list
+     */
+    sortOptions(): readonly EventsSortOption[] {
+      return EVENTS_SORT_OPTIONS;
+    },
+    /**
+     * Sort option of the current order; undefined for a value that is not an order
+     */
+    sortOption(): EventsSortOption | undefined {
+      return eventsSortOptionOf(this.order);
+    },
+    /**
+     * The same sort in the opposite direction; absent when the sort has one direction only
+     */
+    oppositeOrder(): EventsSortOrder | undefined {
+      return this.sortOption?.orders.find(order => order !== this.order);
+    },
+    /**
+     * Direction of the current order: the highest value first or the lowest first
+     */
+    direction(): 'descending' | 'ascending' {
+      return this.sortOption?.orders[0] === this.order ? 'descending' : 'ascending';
+    },
+    /**
+     * Hint of the direction control
+     */
+    directionHint(): string {
+      const key = this.direction === 'descending' ? 'switchToAscending' : 'switchToDescending';
+
+      return this.$t(`projects.filters.sortDirection.${key}`);
     },
     /**
      * Get key for selected filters
@@ -161,6 +201,7 @@ export default defineComponent({
 
       this.$emit('state-changed');
     },
+
     /**
      * Set new events sorting order
      *
@@ -219,6 +260,19 @@ export default defineComponent({
 </script>
 
 <style>
+  .filters-bar__direction {
+    display: inline-grid;
+    place-items: center;
+    padding: 7px;
+    background: transparent;
+    border: 0;
+    border-radius: 4px;
+    cursor: pointer;
+  }
+  .filters-bar__direction:hover { background: var(--color-bg-third); }
+  .filters-bar__direction .filters-bar__sort-icon { margin: 0; }
+  .filters-bar__direction[data-direction="ascending"] svg { transform: scaleY(-1); }
+
   .filters-bar {
     display: flex;
     justify-content: space-between;
