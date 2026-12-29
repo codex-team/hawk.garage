@@ -465,6 +465,11 @@ export default defineComponent({
     padding-inline: 16px;
     background-color: var(--color-bg-sidebar);
     border-radius: var(--border-radius);
+
+    &:has(textarea:focus) {
+      outline: 1px solid color-mix(in srgb, var(--color-indicator-medium) 90%, var(--color-bg-sidebar));
+      outline-offset: -1px;
+    }
   }
 
   &__input {
