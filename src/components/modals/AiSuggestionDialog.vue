@@ -161,22 +161,8 @@ export default defineComponent({
   },
   watch: {
     blocks: {
-      /**
-       * Keep the end of the suggestion in sight while reader is there.
-       */
       handler(): void {
-        const content = this.$refs.content as HTMLElement;
-        const readAt = content.scrollTop;
-
-        if (content.scrollHeight - readAt - content.clientHeight > FOLLOW_DISTANCE) {
-          return;
-        }
-
-        void this.$nextTick(() => {
-          if (content.scrollTop === readAt) {
-            content.scrollTop = content.scrollHeight;
-          }
-        });
+        this.followStreamIfNearBottom();
       },
       flush: 'pre',
     },
@@ -273,6 +259,23 @@ export default defineComponent({
     this.followUpAbortController?.abort();
   },
   methods: {
+    /**
+     * Keep the end of the answer in view if the reader stays near the bottom.
+     */
+    followStreamIfNearBottom(): void {
+      const content = this.$refs.content as HTMLElement;
+      const readAt = content.scrollTop;
+
+      if (content.scrollHeight - readAt - content.clientHeight > FOLLOW_DISTANCE) {
+        return;
+      }
+
+      void this.$nextTick(() => {
+        if (content.scrollTop === readAt) {
+          content.scrollTop = content.scrollHeight;
+        }
+      });
+    },
     async sendFollowUp(): Promise<void> {
       const question = this.question.trim();
 
@@ -324,19 +327,8 @@ export default defineComponent({
 
         pacer = createStreamPacer({
           onText: (text) => {
-            const content = this.$refs.content as HTMLElement;
-            const readAt = content.scrollTop;
-            const shouldFollow = content.scrollHeight - readAt - content.clientHeight <= FOLLOW_DISTANCE;
-
             turn.blocks = markRaw(lexer.append(text));
-
-            if (shouldFollow) {
-              void this.$nextTick(() => {
-                if (content.scrollTop === readAt) {
-                  content.scrollTop = content.scrollHeight;
-                }
-              });
-            }
+            this.followStreamIfNearBottom();
           },
         });
 
