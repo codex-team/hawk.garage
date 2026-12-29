@@ -15,6 +15,11 @@ export interface AiSuggestionStreamOptions {
   onError: (message: string) => void;
 }
 
+export interface AiConversationMessage {
+  role: 'user' | 'assistant';
+  content: string;
+}
+
 /**
  * Read an AI suggestion stream body and dispatch each part to the consumer.
  * Stopping once the answer is refused.
@@ -80,3 +85,26 @@ export const streamEventAiSuggestion = withDemoMock(
   },
   '/src/api/ai/mocks/streamEventAiSuggestion.mock.ts'
 );
+
+/** Ask a follow-up question using the same SSE response format. */
+export const streamEventAiFollowUp = withDemoMock(async function streamEventAiFollowUp(
+  projectId: string,
+  eventId: string,
+  originalEventId: string,
+  messages: AiConversationMessage[],
+  options: AiSuggestionStreamOptions
+): Promise<void> {
+  const stream = await api.callRestStream('/integration/ai/stream', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ projectId,
+      eventId,
+      originalEventId,
+      messages }),
+    signal: options.signal,
+  });
+
+  await consumeAiSuggestionStream(stream, options);
+}, async ([, , , , options]) => {
+  options.onTextDelta('В демо-режиме уточняющие ответы AI недоступны.');
+});
