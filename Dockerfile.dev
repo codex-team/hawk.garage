@@ -4,10 +4,13 @@ RUN apk add --no-cache git
 
 WORKDIR /app
 
-COPY package.json yarn.lock ./
+RUN corepack enable
 
-RUN yarn
+COPY package.json yarn.lock .yarnrc.yml ./
+
+RUN yarn install --immutable
 
 COPY . .
 
-CMD ["yarn", "dev"]
+# Sync the persistent node_modules volume when the lockfile changes.
+CMD ["sh", "-c", "yarn install --immutable && exec yarn dev --host 0.0.0.0"]
