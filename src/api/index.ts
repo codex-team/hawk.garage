@@ -93,7 +93,6 @@ interface GraphQLError {
  * @param error - GraphQL error
  * @param response - Response given
  * @param request - GraphQL request that was sent
- * @param variables - request variables
  */
 function printApiError(error: GraphQLError, response: { data: Record<string, unknown> }, request: string): void {
   console.log('\n');
